@@ -1,20 +1,5 @@
 import 'package:flutter/material.dart';
-
-class Jogador {
-  final String nome;
-  final String posicao;
-  final int numero;
-  final String status;
-  final Color statusColor;
-
-  const Jogador({
-    required this.nome,
-    required this.posicao,
-    required this.numero,
-    required this.status,
-    required this.statusColor,
-  });
-}
+import '../models/jogador.dart';
 
 class PlantelScreen extends StatelessWidget {
   const PlantelScreen({super.key});
