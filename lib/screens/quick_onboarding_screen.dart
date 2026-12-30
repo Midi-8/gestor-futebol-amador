@@ -73,40 +73,38 @@ class _QuickOnboardingScreenState extends State<QuickOnboardingScreen> {
               children: [
                 if (outcome == null) ...[
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(15),
                     margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
                       color: AppColors.ink,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: const Row(
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.sports_soccer,
-                            color: Color(0xFF4ADE80), size: 22),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'MINUTO 90 • FINAL DE PRÉ-ÉPOCA (1-1)',
-                                style: TextStyle(
-                                  color: Color(0xFF4ADE80),
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.6,
-                                ),
+                        Row(
+                          children: [
+                            Icon(Icons.sports_soccer,
+                                color: Color(0xFF4ADE80), size: 19),
+                            SizedBox(width: 8),
+                            Text(
+                              'PRÓLOGO • TESTE RÁPIDO (1 LANCE)',
+                              style: TextStyle(
+                                color: Color(0xFF4ADE80),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.6,
                               ),
-                              SizedBox(height: 3),
-                              Text(
-                                'A bancada está em silêncio. Toca num canto da baliza para bater o penálti decisivo!',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.5,
-                                  height: 1.3,
-                                ),
-                              ),
-                            ],
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: 6),
+                        Text(
+                          'Antes de criares a tua carreira, experimenta um momento real de jogo: minuto 90, final empatada 1-1. Toca num canto da baliza para bater o penálti — depois escolhes logo o teu papel e clube.',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            height: 1.38,
                           ),
                         ),
                       ],

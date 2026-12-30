@@ -35,9 +35,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('RAÇA DISTRITAL'), findsOneWidget);
-    expect(find.text('NOVA CARREIRA'), findsOneWidget);
+    expect(find.text('MODO CARREIRA'), findsOneWidget);
+    expect(find.text('MODO DESAFIOS'), findsOneWidget);
 
-    await tester.tap(find.text('NOVA CARREIRA'));
+    await tester.tap(find.text('MODO CARREIRA'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
 

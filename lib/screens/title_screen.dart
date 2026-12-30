@@ -4,6 +4,7 @@ import '../models/career_state.dart';
 import '../services/game_engine.dart';
 import '../services/save_service.dart';
 import '../theme/app_theme.dart';
+import 'challenges_screen.dart';
 import 'game_shell_screen.dart';
 import 'new_career_screen.dart';
 import 'quick_onboarding_screen.dart';
@@ -17,7 +18,8 @@ class TitleScreen extends StatefulWidget {
 
 class _TitleScreenState extends State<TitleScreen> {
   final SaveService _saveService = SaveService();
-  List<CareerState?> _slots = List<CareerState?>.filled(SaveService.maxSlots, null);
+  List<CareerState?> _slots =
+      List<CareerState?>.filled(SaveService.maxSlots, null);
   bool _loading = true;
 
   @override
@@ -56,9 +58,14 @@ class _TitleScreenState extends State<TitleScreen> {
     _loadSlots();
   }
 
-  Future<void> _startNewCareer({int? targetSlot, bool forcePrologue = false}) async {
+  Future<void> _startNewCareer({
+    int? targetSlot,
+    bool forcePrologue = false,
+  }) async {
     final slot = targetSlot ?? _firstEmptySlot;
-    if (_slots[slot] != null && targetSlot == null && _slots.every((s) => s != null)) {
+    if (_slots[slot] != null &&
+        targetSlot == null &&
+        _slots.every((s) => s != null)) {
       final chosen = await _pickSlotToOverwrite();
       if (chosen == null || !mounted) return;
       return _startNewCareer(targetSlot: chosen, forcePrologue: forcePrologue);
@@ -91,8 +98,8 @@ class _TitleScreenState extends State<TitleScreen> {
     return showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Todos os 3 slots ocupados'),
-        content: const Text('Escolhe qual slot queres substituir:'),
+        title: const Text('Todos os slots ocupados'),
+        content: const Text('Escolhe qual carreira queres substituir:'),
         actions: [
           for (int i = 0; i < _slots.length; i++)
             TextButton(
@@ -139,78 +146,11 @@ class _TitleScreenState extends State<TitleScreen> {
     }
   }
 
-  Future<void> _openChallengesDialog() async {
+  Future<void> _openChallengesScreen() async {
     final slot = _firstEmptySlot;
-    final chosen = await showDialog<ChallengeScenario>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Modo Desafios (Missões Rápidas)'),
-        content: SizedBox(
-          width: 380,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: ChallengesData.scenarios.map((s) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        s.titulo,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 14,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        s.subtitulo,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.green,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        s.objetivo,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.inkSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: () => Navigator.of(ctx).pop(s),
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          child: const Text('Jogar Desafio'),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Fechar'),
-          ),
-        ],
+    final chosen = await Navigator.of(context).push<ChallengeScenario>(
+      MaterialPageRoute(
+        builder: (_) => const ChallengesScreen(),
       ),
     );
     if (chosen == null || !mounted) return;
@@ -235,21 +175,42 @@ class _TitleScreenState extends State<TitleScreen> {
     final imported = await showDialog<CareerState>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Importar Código de Backup'),
+        title: const Row(
+          children: [
+            Icon(Icons.cloud_download_outlined, color: AppColors.green),
+            SizedBox(width: 8),
+            Expanded(child: Text('Importar Backup')),
+          ],
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Cola o código DFC2:... exportado do separador Clube. Será guardado no Slot ${targetSlot + 1}.',
-              style: const TextStyle(fontSize: 12.5, color: AppColors.inkSecondary),
+            const Text(
+              'O que é isto?',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+                color: AppColors.ink,
+              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 4),
+            Text(
+              'Serve para recuperares ou transferires uma carreira de outro telemóvel ou navegador sem perderes o progresso.\n\n'
+              '1. Na outra carreira, vai ao separador Clube e copia o código de backup (começa por DFC2:).\n'
+              '2. Cola esse código em baixo — a carreira será restaurada no Slot ${targetSlot + 1}.',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.inkSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: controller,
               maxLines: 3,
               decoration: const InputDecoration(
-                hintText: 'DFC2:...',
+                hintText: 'Cola aqui o código DFC2:...',
               ),
             ),
           ],
@@ -266,7 +227,7 @@ class _TitleScreenState extends State<TitleScreen> {
                 ScaffoldMessenger.of(ctx).showSnackBar(
                   const SnackBar(
                     content: Text(
-                      'Código inválido ou corrompido! Verifica se copiaste tudo.',
+                      'Código inválido ou incompleto! Verifica se copiaste o código DFC2: do princípio ao fim.',
                     ),
                   ),
                 );
@@ -274,7 +235,7 @@ class _TitleScreenState extends State<TitleScreen> {
               }
               Navigator.of(ctx).pop(state);
             },
-            child: const Text('Importar'),
+            child: const Text('Restaurar Carreira'),
           ),
         ],
       ),
@@ -300,174 +261,195 @@ class _TitleScreenState extends State<TitleScreen> {
     final hasAnySave = _slots.any((s) => s != null);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.border, width: 1.2),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x14000000),
-                          blurRadius: 16,
-                          offset: Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(17),
-                      child: Image.asset(
-                        'assets/icon/logo_banner.webp',
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'RAÇA DISTRITAL',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.6,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Mini FM & Estilo NSS no Futebol Distrital.\nCada decisão fora e dentro de campo conta.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      color: AppColors.inkSecondary,
-                      height: 1.45,
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  if (_loading)
-                    const CircularProgressIndicator(color: AppColors.green)
-                  else ...[
-                    if (hasAnySave) ...[
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'AS TUAS CARREIRAS (3 SLOTS)',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.inkMuted,
-                            letterSpacing: 0.7,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      for (int i = 0; i < _slots.length; i++)
-                        _SlotCard(
-                          slotIndex: i,
-                          career: _slots[i],
-                          onPlay: () => _openSlot(i),
-                          onCreate: () => _startNewCareer(targetSlot: i),
-                          onDelete: () => _confirmDeleteSlot(i),
-                        ),
-                      const SizedBox(height: 12),
-                    ],
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: () => _startNewCareer(),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.green,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: const Icon(Icons.add_circle_outline),
-                        label: const Text(
-                          'NOVA CARREIRA',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: _openChallengesDialog,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.green,
-                          backgroundColor: AppColors.surface,
-                          side: const BorderSide(color: AppColors.green),
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: const Icon(Icons.flag_outlined, size: 18),
-                        label: const Text(
-                          'MODO DESAFIOS (MISSÕES)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: _openImportDialog,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.ink,
-                          backgroundColor: AppColors.surface,
-                          side: const BorderSide(color: AppColors.border),
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: const Icon(Icons.download_outlined, size: 18),
-                        label: const Text(
-                          'IMPORTAR BACKUP (DFC2)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 22),
-                  const Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      _FeaturePill(label: '3 Slots Offline'),
-                      _FeaturePill(label: '22 Associações'),
-                      _FeaturePill(label: '12 Mini-Jogos 2D'),
-                      _FeaturePill(label: 'Modo Desafios'),
-                    ],
-                  ),
+      backgroundColor: AppColors.ink,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Fundo: campo do banner
+          Image.asset(
+            'assets/icon/logo_banner.webp',
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+          ),
+          // Gradiente escuro suave para garantir leitura limpa
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.58),
+                  Colors.black.withValues(alpha: 0.70),
+                  Colors.black.withValues(alpha: 0.88),
                 ],
               ),
             ),
           ),
-        ),
+          SafeArea(
+            child: Stack(
+              children: [
+                // Ícone de Importar Backup no canto superior direito
+                Positioned(
+                  top: 8,
+                  right: 12,
+                  child: Tooltip(
+                    message: 'Importar Backup',
+                    child: Material(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        onPressed: _openImportDialog,
+                        icon: const Icon(
+                          Icons.cloud_download_outlined,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // Conteúdo principal
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(24, 48, 24, 28),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          // Logo em destaque
+                          Container(
+                            width: 96,
+                            height: 96,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: Image.asset(
+                              'assets/icon/logo_light.webp',
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'RAÇA DISTRITAL',
+                            style: TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.8,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Cada decisão fora e dentro de campo conta.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: Colors.white.withValues(alpha: 0.88),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 28),
+                          if (_loading)
+                            const CircularProgressIndicator(color: Colors.white)
+                          else ...[
+                            if (hasAnySave) ...[
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'AS TUAS CARREIRAS',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white.withValues(alpha: 0.78),
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              for (int i = 0; i < _slots.length; i++)
+                                _SlotCard(
+                                  slotIndex: i,
+                                  career: _slots[i],
+                                  onPlay: () => _openSlot(i),
+                                  onCreate: () => _startNewCareer(targetSlot: i),
+                                  onDelete: () => _confirmDeleteSlot(i),
+                                ),
+                              const SizedBox(height: 14),
+                            ],
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                onPressed: () => _startNewCareer(),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.green,
+                                  foregroundColor: Colors.white,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 16),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.sports_soccer),
+                                label: const Text(
+                                  'MODO CARREIRA',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: _openChallengesScreen,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  backgroundColor:
+                                      Colors.white.withValues(alpha: 0.12),
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.55),
+                                  ),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon:
+                                    const Icon(Icons.flag_outlined, size: 19),
+                                label: const Text(
+                                  'MODO DESAFIOS',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -494,9 +476,8 @@ class _SlotCard extends StatelessWidget {
       return Container(
         margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: Colors.white.withValues(alpha: 0.92),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border),
         ),
         child: ListTile(
           dense: true,
@@ -531,9 +512,9 @@ class _SlotCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: Colors.white.withValues(alpha: 0.96),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.green.withValues(alpha: 0.45)),
+        border: Border.all(color: AppColors.green.withValues(alpha: 0.5)),
       ),
       child: ListTile(
         onTap: onPlay,
@@ -572,31 +553,6 @@ class _SlotCard extends StatelessWidget {
             ),
             const Icon(Icons.play_arrow_rounded, color: AppColors.green),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FeaturePill extends StatelessWidget {
-  final String label;
-  const _FeaturePill({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: AppColors.inkSecondary,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w600,
         ),
       ),
     );

@@ -155,6 +155,10 @@ class GameEngine {
     PlayerPosition? playerPosition,
     String? existingPlayerId,
     int? previewSeed,
+    int? customRemate,
+    int? customPasse,
+    int? customVelocidade,
+    int? customDefesa,
   }) {
     final safeName = _sanitizeName(
       name,
@@ -190,10 +194,11 @@ class GameEngine {
             nome: safeName,
             posicao: pos,
             idade: 19,
-            remate: pos == PlayerPosition.ava ? 65 : 54,
-            passe: pos == PlayerPosition.med ? 66 : 56,
-            velocidade: 64,
-            defesa: pos == PlayerPosition.def ? 65 : 46,
+            remate: customRemate ?? (pos == PlayerPosition.ava ? 65 : 54),
+            passe: customPasse ?? (pos == PlayerPosition.med ? 66 : 56),
+            velocidade: customVelocidade ?? 64,
+            defesa: customDefesa ??
+                ((pos == PlayerPosition.def || pos == PlayerPosition.gr) ? 65 : 46),
             energia: 96,
             moral: 75,
             salarioJogo: 220,
@@ -4637,10 +4642,9 @@ class GameEngine {
   CareerState createChallengeCareer(ChallengeScenario scenario) {
     final af = PortugalAfsData.findAssociation(scenario.associacaoId);
     final div = PortugalAfsData.findDivision(af, scenario.divisaoId);
-    final series = div.series.first;
-    final selectedTeam = scenario.id == 'missao_salvacao'
-        ? series.clubes.last.id
-        : series.clubes.first.id;
+    final series = div.series[_rng.nextInt(div.series.length)];
+    final selectedTeam =
+        series.clubes[_rng.nextInt(series.clubes.length)].id;
 
     final base = createNewCareer(
       mode: scenario.mode,

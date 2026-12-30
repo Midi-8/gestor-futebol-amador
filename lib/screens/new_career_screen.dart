@@ -9,6 +9,41 @@ import '../models/team.dart';
 import '../services/game_engine.dart';
 import '../theme/app_theme.dart';
 
+class _PlayerArchetype {
+  final String titulo;
+  final String descricao;
+  final int remate;
+  final int passe;
+  final int velocidade;
+  final int defesa;
+
+  const _PlayerArchetype({
+    required this.titulo,
+    required this.descricao,
+    required this.remate,
+    required this.passe,
+    required this.velocidade,
+    required this.defesa,
+  });
+
+  int overallFor(PlayerPosition pos) {
+    switch (pos) {
+      case PlayerPosition.gr:
+        return ((defesa * 0.55) + (passe * 0.2) + (velocidade * 0.15) + (remate * 0.1))
+            .round();
+      case PlayerPosition.def:
+        return ((defesa * 0.45) + (velocidade * 0.25) + (passe * 0.2) + (remate * 0.1))
+            .round();
+      case PlayerPosition.med:
+        return ((passe * 0.4) + (velocidade * 0.2) + (defesa * 0.2) + (remate * 0.2))
+            .round();
+      case PlayerPosition.ava:
+        return ((remate * 0.45) + (velocidade * 0.3) + (passe * 0.15) + (defesa * 0.1))
+            .round();
+    }
+  }
+}
+
 class NewCareerScreen extends StatefulWidget {
   final GameMode? initialMode;
   final int onboardingBonusRep;
@@ -28,6 +63,145 @@ class NewCareerScreen extends StatefulWidget {
 class _NewCareerScreenState extends State<NewCareerScreen> {
   static const int _previewSeed = 77;
 
+  static const Map<PlayerPosition, List<_PlayerArchetype>> _archetypesByPos = {
+    PlayerPosition.ava: [
+      _PlayerArchetype(
+        titulo: 'Matador de Área',
+        descricao: 'Faro de golo letal dentro da área',
+        remate: 70,
+        passe: 54,
+        velocidade: 62,
+        defesa: 42,
+      ),
+      _PlayerArchetype(
+        titulo: 'Extremo Veloz',
+        descricao: 'Explosão nas alas e finta rápida',
+        remate: 62,
+        passe: 60,
+        velocidade: 72,
+        defesa: 44,
+      ),
+      _PlayerArchetype(
+        titulo: 'Segundo Avançado',
+        descricao: 'Liga o ataque com último passe e golo',
+        remate: 64,
+        passe: 66,
+        velocidade: 63,
+        defesa: 46,
+      ),
+      _PlayerArchetype(
+        titulo: 'Ponta de Lança Fixo',
+        descricao: 'Forte no jogo aéreo e de costas para a baliza',
+        remate: 68,
+        passe: 58,
+        velocidade: 56,
+        defesa: 54,
+      ),
+    ],
+    PlayerPosition.med: [
+      _PlayerArchetype(
+        titulo: 'Maestro Criativo',
+        descricao: 'Visão de jogo e passes de rotura',
+        remate: 60,
+        passe: 71,
+        velocidade: 60,
+        defesa: 50,
+      ),
+      _PlayerArchetype(
+        titulo: 'Box-to-Box',
+        descricao: 'Pulmão incansável de área a área',
+        remate: 58,
+        passe: 64,
+        velocidade: 67,
+        defesa: 62,
+      ),
+      _PlayerArchetype(
+        titulo: 'Trinco Destruidor',
+        descricao: 'Cortes duros e equilíbrio defensivo',
+        remate: 50,
+        passe: 61,
+        velocidade: 60,
+        defesa: 68,
+      ),
+      _PlayerArchetype(
+        titulo: 'Médio Ofensivo (10)',
+        descricao: 'Assistências e remate perigoso de fora',
+        remate: 65,
+        passe: 67,
+        velocidade: 62,
+        defesa: 46,
+      ),
+    ],
+    PlayerPosition.def: [
+      _PlayerArchetype(
+        titulo: 'Central Muralha',
+        descricao: 'Imbatível no corte e no duelo físico',
+        remate: 44,
+        passe: 54,
+        velocidade: 56,
+        defesa: 71,
+      ),
+      _PlayerArchetype(
+        titulo: 'Lateral Ofensivo',
+        descricao: 'Velocidade no corredor e cruzamentos',
+        remate: 52,
+        passe: 63,
+        velocidade: 70,
+        defesa: 60,
+      ),
+      _PlayerArchetype(
+        titulo: 'Central Construtor',
+        descricao: 'Saída limpa com bola e boa leitura',
+        remate: 46,
+        passe: 66,
+        velocidade: 58,
+        defesa: 65,
+      ),
+      _PlayerArchetype(
+        titulo: 'Lateral Defensivo',
+        descricao: 'Fecha a ala e raramente perde no 1v1',
+        remate: 44,
+        passe: 57,
+        velocidade: 64,
+        defesa: 67,
+      ),
+    ],
+    PlayerPosition.gr: [
+      _PlayerArchetype(
+        titulo: 'Gato dos Reflexos',
+        descricao: 'Defesas impossíveis à queima-roupa',
+        remate: 40,
+        passe: 54,
+        velocidade: 62,
+        defesa: 71,
+      ),
+      _PlayerArchetype(
+        titulo: 'Guarda-Redes Líbero',
+        descricao: 'Seguro com os pés na reposição rápida',
+        remate: 42,
+        passe: 67,
+        velocidade: 60,
+        defesa: 65,
+      ),
+      _PlayerArchetype(
+        titulo: 'Comandante da Área',
+        descricao: 'Manda na defesa e domina os cruzamentos',
+        remate: 44,
+        passe: 58,
+        velocidade: 56,
+        defesa: 69,
+      ),
+      _PlayerArchetype(
+        titulo: 'Especialista em Penáltis',
+        descricao: 'Agilidade máxima nos momentos decisivos',
+        remate: 42,
+        passe: 54,
+        velocidade: 66,
+        defesa: 68,
+      ),
+    ],
+  };
+
   final TextEditingController _nameController =
       TextEditingController(text: 'Mister Miguel');
   final TextEditingController _clubSearchController = TextEditingController();
@@ -42,6 +216,7 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
 
   bool _createCustomPlayer = true;
   PlayerPosition _position = PlayerPosition.ava;
+  int _selectedArchetypeIndex = 0;
   String? _selectedExistingPlayerId;
   String _clubSearch = '';
 
@@ -74,9 +249,9 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
       seed: _previewSeed,
     );
     _selectedClubId = _previewTeams.first.id;
-    _selectedExistingPlayerId = _previewTeams.first.plantel
-        .firstWhere((p) => p.posicao != PlayerPosition.gr)
-        .id;
+    _selectedExistingPlayerId = _previewTeams.first.plantel.isNotEmpty
+        ? _previewTeams.first.plantel.first.id
+        : null;
   }
 
   @override
@@ -141,6 +316,9 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
         ? (_mode == GameMode.treinador ? 'Mister Distrital' : 'Craque da Vila')
         : _nameController.text.trim();
 
+    final archList = _archetypesByPos[_position]!;
+    final arch = archList[_selectedArchetypeIndex.clamp(0, archList.length - 1)];
+
     final engine = GameEngine();
     var career = engine.createNewCareer(
       mode: _mode,
@@ -155,6 +333,15 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
               ? _selectedExistingPlayerId
               : null,
       previewSeed: _previewSeed,
+      customRemate:
+          (_mode == GameMode.jogador && _createCustomPlayer) ? arch.remate : null,
+      customPasse:
+          (_mode == GameMode.jogador && _createCustomPlayer) ? arch.passe : null,
+      customVelocidade: (_mode == GameMode.jogador && _createCustomPlayer)
+          ? arch.velocidade
+          : null,
+      customDefesa:
+          (_mode == GameMode.jogador && _createCustomPlayer) ? arch.defesa : null,
     );
 
     if (widget.onboardingBonusRep > 0 || widget.onboardingHeadline != null) {
@@ -175,6 +362,7 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
     final seriesLabel = _selectedDivision.hasMultipleSeries
         ? ' • ${_selectedSeries.nome}'
         : '';
+    final archetypes = _archetypesByPos[_position]!;
 
     return Scaffold(
       appBar: AppBar(
@@ -291,49 +479,210 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
                   onSelectionChanged: (v) {
                     setState(() {
                       _createCustomPlayer = v.first;
-                      if (!_createCustomPlayer) {
-                        _selectedExistingPlayerId = _selectedClub.plantel
-                            .firstWhere((p) => p.posicao != PlayerPosition.gr)
-                            .id;
+                      if (!_createCustomPlayer &&
+                          _selectedClub.plantel.isNotEmpty) {
+                        _selectedExistingPlayerId =
+                            _selectedClub.plantel.first.id;
                       }
                     });
                   },
                 ),
                 const SizedBox(height: 12),
               ],
+              // Se escolher jogador do plantel, aparece LOGO AQUI em baixo!
+              if (_mode == GameMode.jogador && !_createCustomPlayer) ...[
+                Text(
+                  'Jogador do plantel (${_selectedClub.nome})',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedClub.plantel
+                          .any((p) => p.id == _selectedExistingPlayerId)
+                      ? _selectedExistingPlayerId
+                      : (_selectedClub.plantel.isNotEmpty
+                          ? _selectedClub.plantel.first.id
+                          : null),
+                  isExpanded: true,
+                  dropdownColor: AppColors.surface,
+                  decoration: const InputDecoration(),
+                  items: _selectedClub.plantel.map((Player p) {
+                    return DropdownMenuItem(
+                      value: p.id,
+                      child: Text(
+                        '${p.nome} (${p.posicao.shortLabel} • OVR ${p.overall})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _selectedExistingPlayerId = v;
+                      final chosen = _selectedClub.plantel
+                          .firstWhere((p) => p.id == v);
+                      _nameController.text = chosen.nome;
+                    });
+                  },
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Ao mudares de clube em baixo, esta lista atualiza automaticamente.',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.inkMuted),
+                ),
+              ],
               if (_mode == GameMode.treinador || _createCustomPlayer) ...[
+                Text(
+                  _mode == GameMode.treinador
+                      ? 'Nome do Treinador'
+                      : 'Nome do Jogador',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
                 TextField(
                   controller: _nameController,
                   maxLength: 28,
                   decoration: InputDecoration(
                     counterText: '',
-                    labelText: _mode == GameMode.treinador
-                        ? 'Nome do Treinador'
-                        : 'Nome do Jogador',
+                    hintText: _mode == GameMode.treinador
+                        ? 'Ex.: Mister Miguel'
+                        : 'Ex.: Miguel Silva',
                   ),
                 ),
               ],
               if (_mode == GameMode.jogador && _createCustomPlayer) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 const Text(
                   'Posição em campo',
-                  style: TextStyle(fontSize: 13, color: AppColors.inkSecondary),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 6,
                   children: [
                     PlayerPosition.ava,
                     PlayerPosition.med,
                     PlayerPosition.def,
+                    PlayerPosition.gr,
                   ].map((pos) {
                     return ChoiceChip(
                       label: Text(pos.label),
                       selected: _position == pos,
-                      onSelected: (_) => setState(() => _position = pos),
+                      onSelected: (_) => setState(() {
+                        _position = pos;
+                        _selectedArchetypeIndex = 0;
+                      }),
                     );
                   }).toList(),
                 ),
+                const SizedBox(height: 14),
+                Text(
+                  'Estilo de Jogador (${_position.label})',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ...List.generate(archetypes.length, (idx) {
+                  final a = archetypes[idx];
+                  final selected = _selectedArchetypeIndex == idx;
+                  final ovr = a.overallFor(_position);
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: InkWell(
+                      onTap: () => setState(() => _selectedArchetypeIndex = idx),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? AppColors.greenTint
+                              : AppColors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: selected
+                                ? AppColors.green
+                                : AppColors.border,
+                            width: selected ? 1.6 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    a.titulo,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? AppColors.green
+                                        : AppColors.surfaceMuted,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    'OVR $ovr',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w900,
+                                      color: selected
+                                          ? Colors.white
+                                          : AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              a.descricao,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.inkSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'REM ${a.remate}  •  PAS ${a.passe}  •  VEL ${a.velocidade}  •  DEF ${a.defesa}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.green,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
               ],
               const SizedBox(height: 22),
 
@@ -487,11 +836,8 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
                       onTap: () {
                         setState(() {
                           _selectedClubId = club.id;
-                          if (!_createCustomPlayer) {
-                            _selectedExistingPlayerId = club.plantel
-                                .firstWhere(
-                                    (p) => p.posicao != PlayerPosition.gr)
-                                .id;
+                          if (!_createCustomPlayer && club.plantel.isNotEmpty) {
+                            _selectedExistingPlayerId = club.plantel.first.id;
                           }
                         });
                       },
@@ -563,60 +909,7 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
                   );
                 }),
 
-              // 6. Jogador do Plantel (se escolhido)
-              if (_mode == GameMode.jogador && !_createCustomPlayer) ...[
-                const SizedBox(height: 14),
-                const Text(
-                  '6. Escolhe o jogador do plantel',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedExistingPlayerId,
-                  dropdownColor: AppColors.surface,
-                  decoration: const InputDecoration(),
-                  items: _selectedClub.plantel
-                      .where((p) => p.posicao != PlayerPosition.gr)
-                      .map((Player p) {
-                    return DropdownMenuItem(
-                      value: p.id,
-                      child: Text(
-                        '${p.nome} (${p.posicao.shortLabel} • OVR ${p.overall})',
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (v) {
-                    if (v == null) return;
-                    setState(() {
-                      _selectedExistingPlayerId = v;
-                      final chosen = _selectedClub.plantel
-                          .firstWhere((p) => p.id == v);
-                      _nameController.text = chosen.nome;
-                    });
-                  },
-                ),
-              ],
-              const SizedBox(height: 24),
-
-              // Resumo e botão começar
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Text(
-                  'Resumo: ${_selectedAf.nome} → ${_selectedDivision.nome}$seriesLabel → ${_selectedClub.nome}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppColors.inkSecondary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
