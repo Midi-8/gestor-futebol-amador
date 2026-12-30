@@ -95,7 +95,9 @@ enum TacticStyle {
 enum Formation {
   f442,
   f433,
-  f352;
+  f352,
+  f4231,
+  f532;
 
   String get label {
     switch (this) {
@@ -105,6 +107,53 @@ enum Formation {
         return '4-3-3';
       case Formation.f352:
         return '3-5-2';
+      case Formation.f4231:
+        return '4-2-3-1';
+      case Formation.f532:
+        return '5-3-2';
+    }
+  }
+
+  /// 11 posições normalizadas (x: 0..1 esq->dir, y: 0..1 ataque->baliza própria)
+  /// ordenadas do GR (índice 0) até aos avançados.
+  List<(double, double)> get defaultSlots {
+    switch (this) {
+      case Formation.f442:
+        return const [
+          (0.50, 0.90), // GR
+          (0.16, 0.72), (0.38, 0.75), (0.62, 0.75), (0.84, 0.72), // 4 DEF
+          (0.16, 0.46), (0.39, 0.50), (0.61, 0.50), (0.84, 0.46), // 4 MED
+          (0.36, 0.18), (0.64, 0.18), // 2 AVA
+        ];
+      case Formation.f433:
+        return const [
+          (0.50, 0.90), // GR
+          (0.16, 0.72), (0.38, 0.75), (0.62, 0.75), (0.84, 0.72), // 4 DEF
+          (0.26, 0.48), (0.50, 0.54), (0.74, 0.48), // 3 MED
+          (0.18, 0.22), (0.50, 0.15), (0.82, 0.22), // 3 AVA
+        ];
+      case Formation.f352:
+        return const [
+          (0.50, 0.90), // GR
+          (0.24, 0.75), (0.50, 0.77), (0.76, 0.75), // 3 DEF
+          (0.12, 0.50), (0.33, 0.54), (0.50, 0.44), (0.67, 0.54), (0.88, 0.50), // 5 MED
+          (0.36, 0.18), (0.64, 0.18), // 2 AVA
+        ];
+      case Formation.f4231:
+        return const [
+          (0.50, 0.90), // GR
+          (0.16, 0.73), (0.38, 0.76), (0.62, 0.76), (0.84, 0.73), // 4 DEF
+          (0.36, 0.56), (0.64, 0.56), // 2 Trincos
+          (0.18, 0.34), (0.50, 0.36), (0.82, 0.34), // 3 Médios ofensivos
+          (0.50, 0.15), // 1 Ponta de lança
+        ];
+      case Formation.f532:
+        return const [
+          (0.50, 0.90), // GR
+          (0.12, 0.68), (0.31, 0.76), (0.50, 0.78), (0.69, 0.76), (0.88, 0.68), // 5 DEF
+          (0.26, 0.48), (0.50, 0.52), (0.74, 0.48), // 3 MED
+          (0.36, 0.18), (0.64, 0.18), // 2 AVA
+        ];
     }
   }
 }

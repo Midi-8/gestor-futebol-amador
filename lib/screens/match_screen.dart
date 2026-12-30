@@ -9,6 +9,7 @@ import '../models/team.dart';
 import '../services/game_engine.dart';
 import '../theme/app_theme.dart';
 import '../widgets/pitch_minigame.dart';
+import '../widgets/tactical_pitch_widget.dart';
 
 class MatchScreen extends StatefulWidget {
   final CareerState state;
@@ -41,21 +42,38 @@ class _MatchScreenState extends State<MatchScreen> {
   double _rating = 6.5;
 
   late TacticStyle _tactic;
+  late Formation _formation;
+  late Map<String, List<double>> _customPositions;
   int _halfTimeBoost = 0;
   bool _pausedForMiniGame = false;
   bool _pausedForHalfTime = false;
+  bool _pausedForCriticalDecision = false;
+  bool _criticalDecisionDone = false;
+  int _lateBoost = 0;
   bool _finished = false;
   bool _fastSpeed = false;
   bool _pressDone = false;
   String? _pressFeedback;
 
+  // Estatísticas ao vivo
+  int _homeShots = 0;
+  int _awayShots = 0;
+  int _homeCorners = 0;
+  int _awayCorners = 0;
+  int _userPossession = 50;
+  bool _fatigueWarned = false;
+  bool _lateGameWarned = false;
+
   // Gestão de Jogo (Mini FM): substituições, cartões e fadiga ao vivo
   late List<Player> _onPitch;
   late List<Player> _bench;
+  final Set<String> _playedPlayerIds = {};
+  final Map<String, int> _subbedOutEnergies = {};
   final Set<String> _yellowCardIds = {};
   final Set<String> _redCardIds = {};
   int _subsUsed = 0;
   static const int _maxSubs = 5;
+  bool _userPlayerUnavailable = false;
 
   MiniGameType? _activeMiniGameType;
   String _miniGameContext = '';
@@ -73,30 +91,54 @@ class _MatchScreenState extends State<MatchScreen> {
   void initState() {
     super.initState();
     _tactic = widget.state.tatica;
+    _formation = widget.state.formacao;
+    _customPositions = widget.state.posicoesTaticas
+        .map((k, v) => MapEntry(k, List<double>.from(v)));
     final squad = widget.state.userTeam.plantel;
-    _onPitch = squad.where((p) => p.titular && !p.estaLesionado).toList();
-    _bench = squad.where((p) => !p.titular && !p.estaLesionado).toList();
+    _onPitch = squad.where((p) => p.titular && !p.estaIndisponivel).toList();
+    _bench = squad.where((p) => !p.titular && !p.estaIndisponivel).toList();
+    for (final p in _onPitch) {
+      _playedPlayerIds.add(p.id);
+    }
 
-    _keyMinutes = widget.state.mode == GameMode.jogador
-        ? {
-            11 + _rng.nextInt(7),
-            27 + _rng.nextInt(8),
-            49 + _rng.nextInt(8),
-            66 + _rng.nextInt(8),
-            80 + _rng.nextInt(7),
-          }
-        : {
-            14 + _rng.nextInt(9),
-            33 + _rng.nextInt(9),
-            56 + _rng.nextInt(10),
-            77 + _rng.nextInt(9),
-          };
+    _userPlayerUnavailable = widget.state.mode == GameMode.jogador &&
+        (widget.state.userPlayer?.estaIndisponivel ?? false);
+
+    if (_userPlayerUnavailable) {
+      _fastSpeed = true;
+      _keyMinutes = {};
+    } else {
+      _keyMinutes = widget.state.mode == GameMode.jogador
+          ? {
+              11 + _rng.nextInt(7),
+              27 + _rng.nextInt(8),
+              49 + _rng.nextInt(8),
+              66 + _rng.nextInt(8),
+              80 + _rng.nextInt(7),
+            }
+          : {
+              14 + _rng.nextInt(9),
+              33 + _rng.nextInt(9),
+              56 + _rng.nextInt(10),
+              77 + _rng.nextInt(9),
+            };
+    }
     _logs.add(MatchEventLog(
       minuto: 0,
       texto: widget.isCupMatch
           ? 'Apito inicial da ${widget.cupStageName ?? "Taça Distrital"}! Campo: ${_homeTeam.pitchType.label}.'
           : 'Apito inicial em ${_homeTeam.cidade}! Campo: ${_homeTeam.pitchType.label}.',
     ));
+    if (_userPlayerUnavailable) {
+      _logs.insert(
+        0,
+        const MatchEventLog(
+          minuto: 1,
+          texto:
+              'Estás indisponível (lesionado/suspenso) e acompanhas o jogo da bancada.',
+        ),
+      );
+    }
     if (widget.state.planoPreJogo != 'equilibrado') {
       final planText = switch (widget.state.planoPreJogo) {
         'pressao_alta' => 'Pressão Alta (+ataque, +desgaste)',
@@ -122,7 +164,12 @@ class _MatchScreenState extends State<MatchScreen> {
     _timer?.cancel();
     _timer = Timer.periodic(
         Duration(milliseconds: _fastSpeed ? 90 : 220), (_) {
-      if (_pausedForMiniGame || _pausedForHalfTime || _finished) return;
+      if (_pausedForMiniGame ||
+          _pausedForHalfTime ||
+          _pausedForCriticalDecision ||
+          _finished) {
+        return;
+      }
       _tickMinute();
     });
   }
@@ -153,13 +200,216 @@ class _MatchScreenState extends State<MatchScreen> {
       _summary = MatchSummaryResult(
         nextState: updated,
         receitasTotais: _summary!.receitasTotais,
+        detalhesFinanceiros: _summary!.detalhesFinanceiros,
         deltaDirecao: _summary!.deltaDirecao + dDir,
         deltaBalneario: _summary!.deltaBalneario + dBal,
         deltaAdeptos: _summary!.deltaAdeptos + dAde,
         lesaoNoticia: _summary!.lesaoNoticia,
+        suspensaoNoticia: _summary!.suspensaoNoticia,
         bonusPatrocinador: _summary!.bonusPatrocinador,
       );
     });
+  }
+
+  /// Calcula o equilíbrio ofensivo/defensivo das posições personalizadas no relvado
+  (int attackDelta, int oppDelta) _customPositionModifiers() {
+    if (_onPitch.isEmpty) return (0, 0);
+    final slots = _formation.defaultSlots;
+    final ordered = List<Player>.from(_onPitch)
+      ..sort((a, b) => a.posicao.index.compareTo(b.posicao.index));
+    int attackers = 0;
+    int defenders = 0;
+    for (int i = 0; i < ordered.length; i++) {
+      final p = ordered[i];
+      final y = _customPositions[p.id] != null && _customPositions[p.id]!.length >= 2
+          ? _customPositions[p.id]![1]
+          : slots[i.clamp(0, slots.length - 1)].$2;
+      if (y >= 0.83) continue; // GR
+      if (y < 0.35) attackers++;
+      if (y > 0.62) defenders++;
+    }
+    int attBonus = 0;
+    int oppBonus = 0;
+    if (attackers >= 3) {
+      attBonus += (attackers - 2) * 2;
+      oppBonus += (attackers - 2);
+    }
+    if (defenders >= 5) {
+      oppBonus -= 3;
+      attBonus -= 1;
+    } else if (defenders <= 2) {
+      oppBonus += 4;
+    }
+    return (attBonus.clamp(-4, 6), oppBonus.clamp(-4, 6));
+  }
+
+  Player? _pickByPos(PlayerPosition pos) {
+    final list = _onPitch.where((p) => p.posicao == pos).toList();
+    if (list.isNotEmpty) return list[_rng.nextInt(list.length)];
+    return _onPitch.isNotEmpty ? _onPitch[_rng.nextInt(_onPitch.length)] : null;
+  }
+
+  void _addContextualCommentary(Team oppTeam, int userStrength, int oppStrength) {
+    final userGoals = _userIsHome ? _homeGoals : _awayGoals;
+    final oppGoals = _userIsHome ? _awayGoals : _homeGoals;
+
+    // Aviso de cansaço real no plantel
+    if (!_fatigueWarned && _minute >= 55 && widget.state.mode == GameMode.treinador) {
+      final tired = _onPitch.where((p) => p.energia < 52).toList();
+      if (tired.isNotEmpty) {
+        _fatigueWarned = true;
+        final p = tired.first;
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'Fadiga visível: ${p.nome} está de rastos (${p.energia}% energia). Pensa em refrescar a equipa!',
+          ),
+        );
+        return;
+      }
+    }
+
+    // Clima de tensão nos últimos 10 minutos
+    if (!_lateGameWarned && _minute >= 80) {
+      _lateGameWarned = true;
+      final diff = userGoals - oppGoals;
+      final msg = diff == 1
+          ? 'Últimos 10 minutos! Estás a vencer pela margem mínima — o ${oppTeam.nome} sobe as linhas todas!'
+          : (diff == 0
+              ? 'Reta final com tudo empatado ($userGoals-$oppGoals)! Quem marcar agora praticamente decide o jogo!'
+              : (diff < 0
+                  ? 'Entramos nos últimos 10 minutos em desvantagem! A equipa arrisca tudo no ataque!'
+                  : 'Últimos minutos controlados! A bancada já celebra a vantagem confortável.'));
+      _logs.insert(0, MatchEventLog(minuto: _minute, texto: msg));
+      return;
+    }
+
+    final gk = _pickByPos(PlayerPosition.gr)?.nome ?? 'o guarda-redes';
+    final def = _pickByPos(PlayerPosition.def)?.nome ?? 'a defesa';
+    final med = _pickByPos(PlayerPosition.med)?.nome ?? 'o meio-campo';
+    final ava = _pickByPos(PlayerPosition.ava)?.nome ?? 'o ponta de lança';
+
+    final userDominates = _rng.nextDouble() <
+        (0.50 + (userStrength - oppStrength) * 0.015).clamp(0.25, 0.78);
+
+    if (userDominates) {
+      final pick = _rng.nextInt(5);
+      if (pick == 0) {
+        if (_userIsHome) {
+          _homeShots++;
+        } else {
+          _awayShots++;
+        }
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'Quase! $ava recebeu de $med e disparou forte a rasar a barra da baliza do ${oppTeam.nome}!',
+          ),
+        );
+      } else if (pick == 1) {
+        if (_userIsHome) {
+          _homeCorners++;
+        } else {
+          _awayCorners++;
+        }
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'Pressão forte em ${_formation.label}! $med ganhou a segunda bola e conquistou canto perigoso.',
+          ),
+        );
+      } else if (pick == 2) {
+        if (_userIsHome) {
+          _homeShots++;
+        } else {
+          _awayShots++;
+        }
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'Grande defesa do guarda-redes do ${oppTeam.nome} a negar o golo a $ava!',
+          ),
+        );
+      } else if (pick == 3) {
+        final pitchNote = _homeTeam.pitchType == PitchType.peladoLama
+            ? 'Mesmo com a lama pesada, $med está a ditar o ritmo no meio-campo.'
+            : (widget.state.efeitosAtivos.contains('caldeirao_casa') && _userIsHome
+                ? 'Bancada ao rubro! O ambiente em casa empurra ${widget.state.userTeam.nome} para a área adversária.'
+                : '$med e $def trocam a bola com tranquilidade — a equipa controla o meio-campo.');
+        _logs.insert(0, MatchEventLog(minuto: _minute, texto: pitchNote));
+      } else {
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'Corte providencial de $def a travar a saída rápida do ${oppTeam.nome}!',
+          ),
+        );
+      }
+    } else {
+      final pick = _rng.nextInt(4);
+      if (pick == 0) {
+        if (_userIsHome) {
+          _awayShots++;
+        } else {
+          _homeShots++;
+        }
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'ENORME DEFESA de $gk! O ${oppTeam.nome} rematou à queima-roupa mas $gk segurou o resultado!',
+          ),
+        );
+      } else if (pick == 1) {
+        if (_userIsHome) {
+          _awayCorners++;
+        } else {
+          _homeCorners++;
+        }
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'Susto na área! $def afastou para canto no limite perante a pressão do ${oppTeam.nome}.',
+          ),
+        );
+      } else if (pick == 2) {
+        if (_userIsHome) {
+          _awayShots++;
+        } else {
+          _homeShots++;
+        }
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'Bola ao ferro! O ${oppTeam.nome} acertou no poste — aviso sério para a tua defesa!',
+          ),
+        );
+      } else {
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto:
+                'O ${oppTeam.nome} cresce no jogo e obriga $med a recuar para fechar espaços.',
+          ),
+        );
+      }
+    }
   }
 
   void _tickMinute() {
@@ -179,13 +429,33 @@ class _MatchScreenState extends State<MatchScreen> {
     });
 
     if (_minute == 45) {
+      final ug = _userIsHome ? _homeGoals : _awayGoals;
+      final og = _userIsHome ? _awayGoals : _homeGoals;
+      final statusMsg = ug > og
+          ? 'Intervalo em vantagem ($ug-$og)! Manténs a postura ou seguras o resultado?'
+          : (ug < og
+              ? 'Intervalo em desvantagem ($ug-$og)! Hora de mexer na tática e acordar o balneário!'
+              : 'Intervalo com empate ($ug-$og)! Tudo em aberto para a segunda parte.');
       setState(() {
         _pausedForHalfTime = true;
         _logs.insert(
           0,
+          MatchEventLog(minuto: 45, texto: statusMsg),
+        );
+      });
+      return;
+    }
+
+    if (_minute == 68 && !_criticalDecisionDone && !_userPlayerUnavailable) {
+      setState(() {
+        _criticalDecisionDone = true;
+        _pausedForCriticalDecision = true;
+        _logs.insert(
+          0,
           const MatchEventLog(
-            minuto: 45,
-            texto: 'Intervalo! Hora de ajustar a equipa no balneário.',
+            minuto: 68,
+            texto:
+                'MOMENTO CRÍTICO! Reta final à vista — toma uma decisão tática decisiva!',
           ),
         );
       });
@@ -209,7 +479,7 @@ class _MatchScreenState extends State<MatchScreen> {
               0,
               MatchEventLog(
                 minuto: _minute,
-                texto: 'CARTÃO VERMELHO! ${candidate.nome} viu o 2.º amarelo e foi expulso!',
+                texto: 'CARTÃO VERMELHO! ${candidate.nome} viu o 2.º amarelo e foi expulso! Ficas reduzido a ${_onPitch.length} jogadores.',
               ),
             );
           } else {
@@ -218,7 +488,7 @@ class _MatchScreenState extends State<MatchScreen> {
               0,
               MatchEventLog(
                 minuto: _minute,
-                texto: 'Cartão amarelo para ${candidate.nome} por entrada dura.',
+                texto: 'Cartão amarelo para ${candidate.nome} por entrada dura a travar o adversário.',
               ),
             );
           }
@@ -235,25 +505,50 @@ class _MatchScreenState extends State<MatchScreen> {
         (widget.state.efeitosAtivos.contains('caldeirao_casa') && _userIsHome)
             ? 3
             : 0;
+    final adjuntoBoost =
+        widget.state.efeitosAtivos.contains('adjunto_veterano') ? 2 : 0;
+    final emChamasBoost = widget.state.emChamas ? 3 : 0;
+    final captainBoost = (widget.state.capitaoId != null &&
+            _onPitch.any((p) => p.id == widget.state.capitaoId))
+        ? 2
+        : 0;
     final planUserBoost =
         (plano == 'pressao_alta' || plano == 'jogo_duro') ? 3 : 0;
     final planOppDelta =
         plano == 'bloco_baixo' ? -3 : (plano == 'pressao_alta' ? 1 : 0);
+    final (posAttDelta, posOppDelta) = _customPositionModifiers();
 
     final userStrength = widget.state.userTeam.forcaEfetiva +
         widget.state.bonusProximoJogo +
         _halfTimeBoost +
+        _lateBoost +
         energyBonus +
         caldeiraoBoost +
-        planUserBoost -
+        adjuntoBoost +
+        emChamasBoost +
+        captainBoost +
+        planUserBoost +
+        posAttDelta -
         redPenalty +
         (_tactic == TacticStyle.ofensiva ? 3 : 0);
     final oppTeam = _userIsHome ? _awayTeam : _homeTeam;
     final oppStrength = oppTeam.forcaEfetiva +
         planOppDelta +
+        posOppDelta +
         (_tactic == TacticStyle.ofensiva
             ? 3
             : (_tactic == TacticStyle.defensiva ? -4 : 0));
+
+    // Atualizar posse de bola realista
+    if (_minute % 5 == 0) {
+      final targetPoss = (50 + (userStrength - oppStrength) * 1.1).round().clamp(32, 68);
+      setState(() {
+        _userPossession =
+            ((_userPossession * 2 + targetPoss + _rng.nextInt(5) - 2) / 3)
+                .round()
+                .clamp(30, 70);
+      });
+    }
 
     final userChance =
         (0.011 + (userStrength - oppStrength) * 0.0007).clamp(0.004, 0.028);
@@ -263,17 +558,24 @@ class _MatchScreenState extends State<MatchScreen> {
     final roll = _rng.nextDouble();
     if (roll < userChance) {
       final scorer = _pickScorer();
+      final assister = _pickByPos(PlayerPosition.med);
+      final assistTxt = (assister != null && assister.id != scorer?.id)
+          ? ' após grande passe de ${assister.nome}'
+          : '';
       setState(() {
         if (_userIsHome) {
           _homeGoals++;
+          _homeShots++;
         } else {
           _awayGoals++;
+          _awayShots++;
         }
         _logs.insert(
           0,
           MatchEventLog(
             minuto: _minute,
-            texto: 'GOLO do ${widget.state.userTeam.nome}! Marcou ${scorer?.nome ?? "a equipa"}!',
+            texto:
+                'GOLO do ${widget.state.userTeam.nome}! ${scorer?.nome ?? "A equipa"} finalizou com classe$assistTxt!',
             isGoal: true,
             isUserTeam: true,
           ),
@@ -283,19 +585,24 @@ class _MatchScreenState extends State<MatchScreen> {
       setState(() {
         if (_userIsHome) {
           _awayGoals++;
+          _awayShots++;
         } else {
           _homeGoals++;
+          _homeShots++;
         }
         _logs.insert(
           0,
           MatchEventLog(
             minuto: _minute,
-            texto: 'GOLO do ${oppTeam.nome}! A defesa ficou mal posicionada.',
+            texto:
+                'GOLO do ${oppTeam.nome}! A bola entrou no canto inferior após falha na marcação.',
             isGoal: true,
             isUserTeam: false,
           ),
         );
       });
+    } else if (_minute % 8 == 0 && _minute != 45 && _minute < 89) {
+      setState(() => _addContextualCommentary(oppTeam, userStrength, oppStrength));
     }
 
     if (_minute >= 90) {
@@ -338,31 +645,38 @@ class _MatchScreenState extends State<MatchScreen> {
           : (r < 0.90 ? MiniGameType.passe : MiniGameType.duelo);
     }
 
+    final ug = _userIsHome ? _homeGoals : _awayGoals;
+    final og = _userIsHome ? _awayGoals : _homeGoals;
+    final scoreNote = ug == og
+        ? 'Com tudo empatado ($ug-$og), '
+        : (ug < og ? 'A perder ($ug-$og), ' : 'A vencer ($ug-$og), ');
+    final mate = _pickByPos(PlayerPosition.med)?.nome ?? 'o colega';
+
     String ctx;
     switch (type) {
       case MiniGameType.remate:
-        ctx = 'Bola solta à entrada da área! Tens espaço para o remate!';
+        ctx = '${scoreNote}bola sobra à entrada da área após jogada de $mate! Toca no canto da baliza!';
         break;
       case MiniGameType.livre:
-        ctx = 'Falta perigosa à entrada da área! Coloca efeito para passar a barreira!';
+        ctx = '${scoreNote}falta perigosa à entrada da área! Escolhe a curva e aponta para a baliza!';
         break;
       case MiniGameType.penalti:
-        ctx = 'Penálti assinalado a teu favor! Frente a frente com o guarda-redes!';
+        ctx = '${scoreNote}PENÁLTI a teu favor! Respira fundo e toca no canto onde queres bater!';
         break;
       case MiniGameType.canto:
-        ctx = 'Canto a favor! Coloca curva e cruza tenso para a cabeça do colega!';
+        ctx = '${scoreNote}canto perigoso a favor! Cruza diretamente para a cabeça do colega amarelo!';
         break;
       case MiniGameType.drible:
-        ctx = 'Ficaste 1 contra 1 na ala! Lê o defesa e faz a finta para o lado aberto!';
+        ctx = '${scoreNote}ficaste 1 contra 1 na ala! Escolhe o lado contrário ao defesa vermelho!';
         break;
       case MiniGameType.umContraUm:
-        ctx = 'ISOLADO! O guarda-redes está a sair dos postes — finaliza com frieza!';
+        ctx = '$scoreNote$mate isolou-te na cara do golo! Aponta rápido antes do guarda-redes sair!';
         break;
       case MiniGameType.passe:
-        ctx = 'O teu colega desmarcou-se nas costas da defesa! Faz o passe!';
+        ctx = '${scoreNote}o colega desmarcou-se nas costas da defesa! Toca no círculo amarelo para o isolar!';
         break;
       case MiniGameType.duelo:
-        ctx = 'Contra-ataque perigoso do adversário! Intervém no momento certo!';
+        ctx = '${scoreNote}contra-ataque perigoso do adversário! Toca no relvado quando a barra estiver no verde!';
         break;
     }
 
@@ -421,6 +735,21 @@ class _MatchScreenState extends State<MatchScreen> {
     });
   }
 
+  void _chooseCriticalDecision(String label, int boost, TacticStyle? nextTactic) {
+    setState(() {
+      _lateBoost = boost;
+      if (nextTactic != null) _tactic = nextTactic;
+      _pausedForCriticalDecision = false;
+      _logs.insert(
+        0,
+        MatchEventLog(
+          minuto: _minute,
+          texto: 'Decisão crítica (68\'): $label',
+        ),
+      );
+    });
+  }
+
   void _chooseHalfTimeTalk(String label, int boost) {
     setState(() {
       _halfTimeBoost = boost;
@@ -433,6 +762,154 @@ class _MatchScreenState extends State<MatchScreen> {
         ),
       );
     });
+  }
+
+  Future<void> _openLiveTacticsSheet() async {
+    final wasPaused = _pausedForMiniGame || _pausedForHalfTime;
+    setState(() => _pausedForMiniGame = true);
+    String? swapSel;
+
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'Tática & Posições ao Vivo',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (_customPositions.isNotEmpty)
+                          TextButton(
+                            onPressed: () {
+                              setState(() => _customPositions.clear());
+                              setModalState(() {});
+                            },
+                            child: const Text('Alinhar'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: Formation.values.map((f) {
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(f.label),
+                              selected: _formation == f,
+                              onSelected: (_) {
+                                setState(() {
+                                  _formation = f;
+                                  _customPositions.clear();
+                                  _logs.insert(
+                                    0,
+                                    MatchEventLog(
+                                      minuto: _minute,
+                                      texto:
+                                          'Alteração tática no banco: a equipa muda para ${f.label}!',
+                                    ),
+                                  );
+                                });
+                                setModalState(() {});
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TacticalPitchWidget(
+                      formation: _formation,
+                      starters: _onPitch,
+                      customPositions: _customPositions,
+                      selectedPlayerId: swapSel,
+                      onPlayerTap: (p) {
+                        if (swapSel == null) {
+                          setModalState(() => swapSel = p.id);
+                        } else if (swapSel == p.id) {
+                          setModalState(() => swapSel = null);
+                        } else {
+                          final aId = swapSel!;
+                          final bId = p.id;
+                          setState(() {
+                            final posA = _customPositions[aId];
+                            final posB = _customPositions[bId];
+                            if (posA != null) {
+                              _customPositions[bId] = posA;
+                            } else {
+                              _customPositions.remove(bId);
+                            }
+                            if (posB != null) {
+                              _customPositions[aId] = posB;
+                            } else {
+                              _customPositions.remove(aId);
+                            }
+                            final iA = _onPitch.indexWhere((x) => x.id == aId);
+                            final iB = _onPitch.indexWhere((x) => x.id == bId);
+                            if (iA != -1 && iB != -1) {
+                              final tmp = _onPitch[iA];
+                              _onPitch[iA] = _onPitch[iB];
+                              _onPitch[iB] = tmp;
+                            }
+                          });
+                          setModalState(() => swapSel = null);
+                        }
+                      },
+                      onPlayerMoved: (id, x, y) {
+                        setState(() {
+                          _customPositions[id] = [x, y];
+                        });
+                        setModalState(() {});
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Arrasta qualquer jogador para o posicionar onde quiseres, ou toca em 2 para trocar.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text(
+                          'APLICAR E RETOMAR JOGO',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (!wasPaused && mounted) {
+      setState(() => _pausedForMiniGame = false);
+    }
   }
 
   Future<void> _openSubstitutionsSheet() async {
@@ -542,11 +1019,14 @@ class _MatchScreenState extends State<MatchScreen> {
                         onPressed: (selectedOut != null && selectedIn != null)
                             ? () {
                                 setState(() {
+                                  _subbedOutEnergies[selectedOut!.id] =
+                                      selectedOut!.energia;
                                   _onPitch.removeWhere(
                                       (p) => p.id == selectedOut!.id);
                                   _bench.removeWhere(
                                       (p) => p.id == selectedIn!.id);
                                   _onPitch.add(selectedIn!);
+                                  _playedPlayerIds.add(selectedIn!.id);
                                   _subsUsed++;
                                   _logs.insert(
                                     0,
@@ -613,11 +1093,17 @@ class _MatchScreenState extends State<MatchScreen> {
       final oppGoals = _userIsHome ? a : h;
       final won = userGoals > oppGoals;
       final nextState = _engine.finalizeCupMatch(
-        state: widget.state.copyWith(tatica: _tactic),
+        state: widget.state.copyWith(
+          tatica: _tactic,
+          formacao: _formation,
+          posicoesTaticas: _customPositions,
+        ),
         won: won,
         userGoals: _userIsHome ? _homeGoals : _awayGoals,
         oppGoals: _userIsHome ? _awayGoals : _homeGoals,
         matchRating: _rating,
+        userPlayerGoals: _userPlayerGoals,
+        userPlayerAssists: _userPlayerAssists,
       );
       setState(() {
         _finished = true;
@@ -636,8 +1122,17 @@ class _MatchScreenState extends State<MatchScreen> {
       return;
     }
 
+    final finalEnergies = <String, int>{..._subbedOutEnergies};
+    for (final p in _onPitch) {
+      finalEnergies[p.id] = p.energia;
+    }
+
     final result = _engine.finalizeRound(
-      state: widget.state.copyWith(tatica: _tactic),
+      state: widget.state.copyWith(
+        tatica: _tactic,
+        formacao: _formation,
+        posicoesTaticas: _customPositions,
+      ),
       userFixture: widget.fixture,
       homeGoals: _homeGoals,
       awayGoals: _awayGoals,
@@ -646,6 +1141,8 @@ class _MatchScreenState extends State<MatchScreen> {
       matchRating: _rating,
       yellowCardPlayerIds: _yellowCardIds,
       redCardPlayerIds: _redCardIds,
+      finalPitchEnergies: finalEnergies,
+      playedPlayerIds: _playedPlayerIds,
     );
     setState(() {
       _finished = true;
@@ -710,6 +1207,10 @@ class _MatchScreenState extends State<MatchScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
             child: ListView(
+              // Bloqueia o scroll durante os mini-jogos para jogar facilmente com o dedo no telemóvel
+              physics: _pausedForMiniGame
+                  ? const NeverScrollableScrollPhysics()
+                  : null,
               padding: const EdgeInsets.all(16),
               children: [
                 // Placar
@@ -821,6 +1322,50 @@ class _MatchScreenState extends State<MatchScreen> {
                         valueColor:
                             const AlwaysStoppedAnimation(AppColors.green),
                       ),
+                      const SizedBox(height: 10),
+                      // Estatísticas ao vivo
+                      Builder(builder: (context) {
+                        final avgEnergy = _onPitch.isEmpty
+                            ? 0
+                            : _onPitch.fold<int>(0, (s, p) => s + p.energia) ~/
+                                _onPitch.length;
+                        final homePoss = _userIsHome
+                            ? _userPossession
+                            : (100 - _userPossession);
+                        final awayPoss = 100 - homePoss;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.background,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _LiveStatItem(
+                                label: 'Posse',
+                                value: '$homePoss% - $awayPoss%',
+                              ),
+                              _LiveStatItem(
+                                label: 'Remates',
+                                value: '$_homeShots - $_awayShots',
+                              ),
+                              _LiveStatItem(
+                                label: 'Cantos',
+                                value: '$_homeCorners - $_awayCorners',
+                              ),
+                              _LiveStatItem(
+                                label: 'Energia 11',
+                                value: '$avgEnergy%',
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
                       if (_yellowCardIds.isNotEmpty || _redCardIds.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Row(
@@ -854,7 +1399,7 @@ class _MatchScreenState extends State<MatchScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Controlo tático + Substituições em tempo real (Treinador)
+                // Controlo tático + Posições + Substituições em tempo real (Treinador)
                 if (!_finished &&
                     !_pausedForMiniGame &&
                     !_pausedForHalfTime &&
@@ -864,18 +1409,42 @@ class _MatchScreenState extends State<MatchScreen> {
                         .map((t) => ButtonSegment(value: t, label: Text(t.label)))
                         .toList(),
                     selected: {_tactic},
-                    onSelectionChanged: (v) => setState(() => _tactic = v.first),
+                    onSelectionChanged: (v) => setState(() {
+                      _tactic = v.first;
+                      _logs.insert(
+                        0,
+                        MatchEventLog(
+                          minuto: _minute,
+                          texto:
+                              'Instrução do banco: postura alterada para ${_tactic.label}.',
+                        ),
+                      );
+                    }),
                   ),
                   const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: (_subsUsed < _maxSubs && _bench.isNotEmpty)
-                          ? _openSubstitutionsSheet
-                          : null,
-                      icon: const Icon(Icons.swap_horiz, size: 18),
-                      label: Text('Substituições ($_subsUsed/$_maxSubs)'),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _openLiveTacticsSheet,
+                          icon: const Icon(Icons.grid_view_outlined, size: 17),
+                          label: Text(
+                            'Posições (${_formation.label})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: (_subsUsed < _maxSubs && _bench.isNotEmpty)
+                              ? _openSubstitutionsSheet
+                              : null,
+                          icon: const Icon(Icons.swap_horiz, size: 18),
+                          label: Text('Subs ($_subsUsed/$_maxSubs)'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -888,8 +1457,91 @@ class _MatchScreenState extends State<MatchScreen> {
                     skillLevel: skillLevel,
                     minuto: _minute,
                     contextText: _miniGameContext,
+                    playerSkills: widget.state.habilidadesJogador,
                     onComplete: _onMiniGameComplete,
                   ),
+                  const SizedBox(height: 14),
+                ],
+
+                // Momento Crítico aos 68'
+                if (_pausedForCriticalDecision) ...[
+                  Builder(builder: (context) {
+                    final ug = _userIsHome ? _homeGoals : _awayGoals;
+                    final og = _userIsHome ? _awayGoals : _homeGoals;
+                    final leading = ug > og;
+                    return Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.ink, width: 1.5),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.flash_on,
+                                  color: AppColors.amber, size: 18),
+                              SizedBox(width: 6),
+                              Text(
+                                'MOMENTO CRÍTICO (68\')',
+                                style: TextStyle(
+                                  color: AppColors.amber,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            leading
+                                ? 'Estás a vencer ($ug-$og) mas o adversário aperta! Qual é o teu plano para os últimos 20 minutos?'
+                                : 'Faltam 20 minutos ($ug-$og)! Como queres mexer com o destino do jogo?',
+                            style: const TextStyle(
+                              color: AppColors.inkSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              onPressed: () => _chooseCriticalDecision(
+                                leading
+                                    ? 'Fechar tudo atrás e segurar os 3 pontos!'
+                                    : 'Tudo ao ataque! Central sobe para a área!',
+                                leading ? 3 : 5,
+                                leading
+                                    ? TacticStyle.defensiva
+                                    : TacticStyle.ofensiva,
+                              ),
+                              child: Text(
+                                leading
+                                    ? 'Fechar linhas e segurar vantagem'
+                                    : 'Lançar tudo no ataque (Risco Total)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: () => _chooseCriticalDecision(
+                                'Jogar com cabeça fria e explorar contra-ataques cirúrgicos.',
+                                3,
+                                TacticStyle.equilibrada,
+                              ),
+                              child: const Text(
+                                'Controlar ritmo e apostar no contra-ataque',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
                   const SizedBox(height: 14),
                 ],
 
@@ -1036,7 +1688,26 @@ class _MatchScreenState extends State<MatchScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        Text('• Receitas totais: +€${_summary!.receitasTotais}'),
+                        Text(
+                          '• Balanço financeiro: ${_summary!.receitasTotais >= 0 ? "+€${_summary!.receitasTotais}" : "-€${_summary!.receitasTotais.abs()}"}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        if (_summary!.detalhesFinanceiros.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          ..._summary!.detalhesFinanceiros.map(
+                            (line) => Padding(
+                              padding: const EdgeInsets.only(left: 10, bottom: 2),
+                              child: Text(
+                                '– $line',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                        ],
                         Text(
                             '• Direção/Treinador: ${_fmtDelta(_summary!.deltaDirecao)}'),
                         Text(
@@ -1048,6 +1719,16 @@ class _MatchScreenState extends State<MatchScreen> {
                             'Lesão: ${_summary!.lesaoNoticia}',
                             style: const TextStyle(
                               color: AppColors.red,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                        if (_summary!.suspensaoNoticia != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Suspensão: ${_summary!.suspensaoNoticia}',
+                            style: const TextStyle(
+                              color: AppColors.amber,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -1206,4 +1887,37 @@ class _MatchScreenState extends State<MatchScreen> {
   }
 
   String _fmtDelta(int d) => d >= 0 ? '+$d' : '$d';
+}
+
+class _LiveStatItem extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _LiveStatItem({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10,
+            color: AppColors.inkMuted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 11.5,
+            color: AppColors.ink,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
+    );
+  }
 }

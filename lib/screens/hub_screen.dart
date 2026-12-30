@@ -9,6 +9,8 @@ import '../widgets/dilemma_card.dart';
 import '../widgets/status_bars.dart';
 
 class HubScreen extends StatelessWidget {
+  static final GameEngine _engine = GameEngine();
+
   final CareerState state;
   final ValueChanged<TrainingIntensity> onTrain;
   final void Function(DilemmaEvent, DilemmaOption) onResolveDilemma;
@@ -18,6 +20,11 @@ class HubScreen extends StatelessWidget {
   final VoidCallback onNextSeason;
   final ValueChanged<String> onSetPromise;
   final ValueChanged<String> onChangePreMatchPlan;
+  final VoidCallback onAutoPickBestEleven;
+  final VoidCallback onOpenMarket;
+  final VoidCallback onScoutOpponent;
+  final ValueChanged<String> onHoldTeamMeeting;
+  final ValueChanged<String> onSetPlayerJob;
 
   const HubScreen({
     super.key,
@@ -30,16 +37,22 @@ class HubScreen extends StatelessWidget {
     required this.onNextSeason,
     required this.onSetPromise,
     required this.onChangePreMatchPlan,
+    required this.onAutoPickBestEleven,
+    required this.onOpenMarket,
+    required this.onScoutOpponent,
+    required this.onHoldTeamMeeting,
+    required this.onSetPlayerJob,
   });
 
   String _promiseLabel(String key) {
+    final prefix = state.mode == GameMode.jogador ? 'Meta' : 'Promessa';
     switch (key) {
       case 'titulo':
-        return 'Promessa: Título';
+        return '$prefix: Título';
       case 'subida':
-        return 'Promessa: Subida / Top 3';
+        return '$prefix: Top 3 / Subida';
       default:
-        return 'Promessa: Manutenção';
+        return '$prefix: Manutenção';
     }
   }
 
@@ -50,7 +63,13 @@ class HubScreen extends StatelessWidget {
       case 'caldeirao_casa':
         return 'Caldeirão em Casa (+3 força)';
       case 'staff_fisico':
-        return 'Staff Físico (-fadiga/lesões)';
+        return state.mode == GameMode.jogador
+            ? 'Personal Trainer (-fadiga/lesões)'
+            : 'Staff Físico (-fadiga/lesões)';
+      case 'patrocinio_redes':
+        return 'Patrocínio Digital (+€65/jogo)';
+      case 'adjunto_veterano':
+        return 'Adjunto Veterano (+2 força)';
       default:
         return key;
     }
@@ -108,6 +127,17 @@ class HubScreen extends StatelessWidget {
                             color: AppColors.inkSecondary,
                           ),
                         ),
+                        const SizedBox(height: 3),
+                        Text(
+                          state.mode == GameMode.jogador
+                              ? '${state.alcunhaDistrital} • ${state.estatutoJogador}'
+                              : 'Alcunha: ${state.alcunhaDistrital}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.green,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -154,6 +184,79 @@ class HubScreen extends StatelessWidget {
                   ),
                 ],
               ),
+              if (state.formaRecente.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Text(
+                      'Forma: ',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.inkMuted,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    ...state.formaRecente.map((r) {
+                      final bg = r == 'V'
+                          ? AppColors.green
+                          : (r == 'E' ? AppColors.amber : AppColors.red);
+                      return Container(
+                        margin: const EdgeInsets.only(right: 4),
+                        width: 20,
+                        height: 20,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          r,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      );
+                    }),
+                    const Spacer(),
+                    if (state.emChamas)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.greenSoft,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: const Text(
+                          'EM CHAMAS (+3)',
+                          style: TextStyle(
+                            color: AppColors.green,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      )
+                    else if (state.emCrise)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.redSoft,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: const Text(
+                          'PRESSÃO MÁXIMA',
+                          style: TextStyle(
+                            color: AppColors.red,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
               if (state.promessaEpoca != null ||
                   state.efeitosAtivos.isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -250,12 +353,139 @@ class HubScreen extends StatelessWidget {
                   ),
                 ],
               ),
+              if (state.mode == GameMode.jogador) ...[
+                const SizedBox(height: 10),
+                StatMeter(
+                  label: 'Vida Pessoal & Família',
+                  value: state.relacaoVidaPessoal,
+                  icon: Icons.favorite_outline,
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 16),
 
-        // Promessa à Direção (início de época)
+        // Fluxo Semanal Guiado (Checklist Pré-Jogo)
+        if (!state.epocaTerminada) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _StepPill(
+                  label: '1. Decisão',
+                  done: state.dilemaResolvidoEstaSemana || dilemma == null,
+                ),
+                const Icon(Icons.chevron_right,
+                    size: 16, color: AppColors.inkMuted),
+                _StepPill(
+                  label: '2. Treino',
+                  done: state.treinoFeitoEstaSemana,
+                ),
+                const Icon(Icons.chevron_right,
+                    size: 16, color: AppColors.inkMuted),
+                _StepPill(
+                  label: '3. Jornada',
+                  done: false,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // Alerta de 11 titular incompleto (lesão / suspensão) no Modo Treinador
+        if (!state.epocaTerminada && state.mode == GameMode.treinador) ...[
+          Builder(builder: (context) {
+            final readyStarters = userTeam.plantel
+                .where((p) => p.titular && !p.estaIndisponivel)
+                .length;
+            if (readyStarters >= 11) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.redSoft,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.red),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        color: AppColors.red, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Tens apenas $readyStarters/11 titulares disponíveis (lesões/suspensões).',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.ink,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: onAutoPickBestEleven,
+                      child: const Text(
+                        'Auto-11',
+                        style: TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+
+        // Alerta de Convite de Clube / Proposta de Transferência pendente
+        if (!state.epocaTerminada &&
+            ((state.mode == GameMode.treinador &&
+                    state.propostasTreinador.isNotEmpty) ||
+                (state.mode == GameMode.jogador &&
+                    state.propostasTransferencia.isNotEmpty))) ...[
+          InkWell(
+            onTap: onOpenMarket,
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: AppColors.greenTint,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.green),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.mail_outline, color: AppColors.green, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      state.mode == GameMode.treinador
+                          ? 'Novo convite de clube! ${state.propostasTreinador.first.toTeamName} (${state.propostasTreinador.first.divisaoNome}) quer contratar-te.'
+                          : 'Nova proposta de transferência de ${state.propostasTransferencia.first.toTeamName}!',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, color: AppColors.green),
+                ],
+              ),
+            ),
+          ),
+        ],
+
+        // Promessa à Direção / Meta Pessoal (início de época)
         if (!state.epocaTerminada && state.promessaEpoca == null) ...[
           Container(
             padding: const EdgeInsets.all(16),
@@ -267,13 +497,15 @@ class HubScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.handshake, color: AppColors.amber, size: 20),
-                    SizedBox(width: 8),
+                    const Icon(Icons.handshake, color: AppColors.amber, size: 20),
+                    const SizedBox(width: 8),
                     Text(
-                      'PROMESSA À DIREÇÃO',
-                      style: TextStyle(
+                      state.mode == GameMode.jogador
+                          ? 'META PESSOAL DA ÉPOCA'
+                          : 'PROMESSA À DIREÇÃO',
+                      style: const TextStyle(
                         color: AppColors.ink,
                         fontWeight: FontWeight.w900,
                         fontSize: 12.5,
@@ -283,9 +515,12 @@ class HubScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Define o teu objetivo oficial para esta época. Recebes verba imediata, mas se falhares no final a Direção cobra a fatura.',
-                  style: TextStyle(color: AppColors.inkSecondary, fontSize: 12.5),
+                Text(
+                  state.mode == GameMode.jogador
+                      ? 'Define a tua ambição para esta época. Recebes prémio imediato e ganhas reputação extra se a equipa cumprir a meta!'
+                      : 'Define o teu objetivo oficial para esta época. Recebes verba imediata, mas se falhares no final a Direção cobra a fatura.',
+                  style: const TextStyle(
+                      color: AppColors.inkSecondary, fontSize: 12.5),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -298,9 +533,9 @@ class HubScreen extends StatelessWidget {
                           backgroundColor: AppColors.amberSoft.withValues(alpha: 0.4),
                           padding: const EdgeInsets.symmetric(vertical: 10),
                         ),
-                        child: const Column(
+                        child: Column(
                           children: [
-                            Text(
+                            const Text(
                               'Título',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
@@ -309,8 +544,8 @@ class HubScreen extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              '+€600',
-                              style: TextStyle(
+                              state.mode == GameMode.jogador ? '+€350' : '+€600',
+                              style: const TextStyle(
                                 fontSize: 11,
                                 color: AppColors.inkSecondary,
                               ),
@@ -328,9 +563,9 @@ class HubScreen extends StatelessWidget {
                           backgroundColor: AppColors.greenTint,
                           padding: const EdgeInsets.symmetric(vertical: 10),
                         ),
-                        child: const Column(
+                        child: Column(
                           children: [
-                            Text(
+                            const Text(
                               'Top 3',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
@@ -339,8 +574,8 @@ class HubScreen extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              '+€320',
-                              style: TextStyle(
+                              state.mode == GameMode.jogador ? '+€200' : '+€320',
+                              style: const TextStyle(
                                 fontSize: 11,
                                 color: AppColors.inkSecondary,
                               ),
@@ -358,9 +593,9 @@ class HubScreen extends StatelessWidget {
                           backgroundColor: AppColors.blueSoft.withValues(alpha: 0.4),
                           padding: const EdgeInsets.symmetric(vertical: 10),
                         ),
-                        child: const Column(
+                        child: Column(
                           children: [
-                            Text(
+                            const Text(
                               'Manutenção',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
@@ -369,8 +604,8 @@ class HubScreen extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              '+€120',
-                              style: TextStyle(
+                              state.mode == GameMode.jogador ? '+€100' : '+€120',
+                              style: const TextStyle(
                                 fontSize: 11,
                                 color: AppColors.inkSecondary,
                               ),
@@ -549,7 +784,7 @@ class HubScreen extends StatelessWidget {
           Builder(builder: (context) {
             final home = state.teamById(fixture.homeTeamId);
             final away = state.teamById(fixture.awayTeamId);
-            final isDerby = GameEngine().isDerbyMatch(state, fixture);
+            final isDerby = _engine.isDerbyMatch(state, fixture);
             return Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -684,11 +919,13 @@ class HubScreen extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 12),
-                  const Align(
+                  Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Plano Pré-Jogo',
-                      style: TextStyle(
+                      state.mode == GameMode.jogador
+                          ? 'Postura em Campo'
+                          : 'Plano Pré-Jogo',
+                      style: const TextStyle(
                         fontSize: 11.5,
                         color: AppColors.inkSecondary,
                         fontWeight: FontWeight.bold,
@@ -699,12 +936,20 @@ class HubScreen extends StatelessWidget {
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: [
-                      ('equilibrado', 'Equilibrado'),
-                      ('pressao_alta', 'Pressão Alta'),
-                      ('bloco_baixo', 'Bloco Baixo'),
-                      ('jogo_duro', 'Jogo Duro'),
-                    ].map((item) {
+                    children: (state.mode == GameMode.jogador
+                            ? [
+                                ('equilibrado', 'Equilibrada'),
+                                ('pressao_alta', 'Arriscar Tudo'),
+                                ('bloco_baixo', 'Gerir Esforço'),
+                                ('jogo_duro', 'Raça Total'),
+                              ]
+                            : [
+                                ('equilibrado', 'Equilibrado'),
+                                ('pressao_alta', 'Pressão Alta'),
+                                ('bloco_baixo', 'Bloco Baixo'),
+                                ('jogo_duro', 'Jogo Duro'),
+                              ])
+                        .map((item) {
                       final selected = state.planoPreJogo == item.$1;
                       return ChoiceChip(
                         label: Text(
@@ -751,6 +996,223 @@ class HubScreen extends StatelessWidget {
           }),
         ],
         const SizedBox(height: 16),
+
+        // Ações Especiais da Semana (Treinador: Olheiro & Reunião | Jogador: Vida Dupla Trabalho+Futebol)
+        if (!state.epocaTerminada && state.mode == GameMode.treinador) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.psychology_outlined,
+                        color: AppColors.green, size: 18),
+                    SizedBox(width: 8),
+                    Text(
+                      'PREPARAÇÃO DE TREINADOR',
+                      style: TextStyle(
+                        color: AppColors.ink,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 12,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (state.relatorioAdversario != null)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.greenTint,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.greenSoft),
+                    ),
+                    child: Text(
+                      'Relatório de Olheiro: ${state.relatorioAdversario}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            state.espiouEstaSemana ? null : onScoutOpponent,
+                        icon: const Icon(Icons.visibility_outlined, size: 16),
+                        label: Text(
+                          state.espiouEstaSemana
+                              ? 'Espiado'
+                              : 'Espiar Rival (€90)',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: ((state.jornadaAtual -
+                                        state.ultimaReuniaoJornada) >=
+                                    3 ||
+                                state.emCrise)
+                            ? () {
+                                showModalBottomSheet(
+                                  context: context,
+                                  backgroundColor: AppColors.surface,
+                                  builder: (ctx) => SafeArea(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Reunião de Balneário',
+                                            style: TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w900,
+                                              color: AppColors.ink,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          const Text(
+                                            'Escolhe a mensagem para o plantel antes da jornada:',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: AppColors.inkSecondary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: FilledButton(
+                                              onPressed: () {
+                                                Navigator.of(ctx).pop();
+                                                onHoldTeamMeeting('unir');
+                                              },
+                                              child: const Text(
+                                                  'Acreditar até ao fim (+10 Balneário, +9 Moral)'),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: OutlinedButton(
+                                              onPressed: () {
+                                                Navigator.of(ctx).pop();
+                                                onHoldTeamMeeting('exigir');
+                                              },
+                                              child: const Text(
+                                                  'Exigir compromisso (+4 Força, +8 Disciplina)'),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: OutlinedButton(
+                                              onPressed: () {
+                                                Navigator.of(ctx).pop();
+                                                onHoldTeamMeeting('folga');
+                                              },
+                                              child: const Text(
+                                                  'Dar dia de folga (+12 Energia a todo o plantel)'),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                            : null,
+                        icon: const Icon(Icons.forum_outlined, size: 16),
+                        label: const Text(
+                          'Reunião Balneário',
+                          style: TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ] else if (!state.epocaTerminada &&
+            state.mode == GameMode.jogador) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.work_outline, color: AppColors.green, size: 18),
+                    SizedBox(width: 8),
+                    Text(
+                      'ROTINA SEMANAL (TRABALHO + FUTEBOL)',
+                      style: TextStyle(
+                        color: AppColors.ink,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 11.5,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Equilibra rendimento extra com energia física para brilhares aos domingos.',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.inkSecondary),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ('sem_emprego', 'Só Futebol (+8 En.)'),
+                    ('cafe_parttime', 'Café (+€95, -6 En.)'),
+                    ('armazem', 'Armazém (+€170, -13 En.)'),
+                    ('personal_online', 'Online (+€220, Rep 50+)'),
+                  ].map((item) {
+                    final selected = state.empregoAtual == item.$1;
+                    return ChoiceChip(
+                      label: Text(
+                        item.$2,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight:
+                              selected ? FontWeight.bold : FontWeight.normal,
+                        ),
+                      ),
+                      selected: selected,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => onSetPlayerJob(item.$1),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
 
         // Jornal Distrital (Manchetes)
         if (state.manchetes.isNotEmpty) ...[
@@ -918,6 +1380,36 @@ class HubScreen extends StatelessWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _StepPill extends StatelessWidget {
+  final String label;
+  final bool done;
+
+  const _StepPill({required this.label, required this.done});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          done ? Icons.check_circle : Icons.radio_button_unchecked,
+          size: 15,
+          color: done ? AppColors.green : AppColors.inkMuted,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: done ? FontWeight.w800 : FontWeight.w600,
+            color: done ? AppColors.green : AppColors.inkSecondary,
+          ),
+        ),
       ],
     );
   }

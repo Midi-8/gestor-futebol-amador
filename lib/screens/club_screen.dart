@@ -5,7 +5,7 @@ import '../models/game_mode.dart';
 import '../models/sponsor.dart';
 import '../theme/app_theme.dart';
 
-class ClubScreen extends StatelessWidget {
+class ClubScreen extends StatefulWidget {
   final CareerState state;
   final ValueChanged<Sponsor> onSelectSponsor;
   final ValueChanged<String> onBuyItem;
@@ -14,6 +14,7 @@ class ClubScreen extends StatelessWidget {
   final VoidCallback onTakeLoan;
   final VoidCallback onRepayLoan;
   final VoidCallback onTriggerMatchBonus;
+  final VoidCallback onExportSave;
   final VoidCallback onExitToTitle;
 
   const ClubScreen({
@@ -26,12 +27,53 @@ class ClubScreen extends StatelessWidget {
     required this.onTakeLoan,
     required this.onRepayLoan,
     required this.onTriggerMatchBonus,
+    required this.onExportSave,
     required this.onExitToTitle,
   });
 
   @override
+  State<ClubScreen> createState() => _ClubScreenState();
+}
+
+class _ClubScreenState extends State<ClubScreen> {
+  String _diaryFilter = 'tudo';
+  bool _showAllHistory = false;
+
+  bool _matchesFilter(String title, String detail) {
+    if (_diaryFilter == 'tudo') return true;
+    final text = '$title $detail'.toLowerCase();
+    if (_diaryFilter == 'jogos') {
+      return text.contains('vitória') ||
+          text.contains('empate') ||
+          text.contains('derrota') ||
+          text.contains('taça') ||
+          text.contains('folga');
+    }
+    if (_diaryFilter == 'financas') {
+      return text.contains('€') ||
+          text.contains('patrocinador') ||
+          text.contains('empréstimo') ||
+          text.contains('venda') ||
+          text.contains('reforço');
+    }
+    return !text.contains('vitória') &&
+        !text.contains('empate') &&
+        !text.contains('derrota');
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     final team = state.userTeam;
+    final filteredHistory = state.historico
+        .where((e) => _matchesFilter(e.titulo, e.detalhe))
+        .toList();
+    final visibleHistory = _showAllHistory
+        ? filteredHistory
+        : filteredHistory.take(10).toList();
+    final winPct = state.carreiraJogos > 0
+        ? ((state.carreiraVitorias / state.carreiraJogos) * 100).round()
+        : 0;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -101,6 +143,74 @@ class ClubScreen extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
+        // Identidade & Personalidade Distrital
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.badge_outlined,
+                      color: AppColors.green, size: 18),
+                  const SizedBox(width: 8),
+                  Text(
+                    'IDENTIDADE • ${state.alcunhaDistrital.toUpperCase()}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Disciplina: ${state.nivelDisciplina}/100',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      'Lealdade: ${state.nivelLealdade}/100',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (state.rivalId != null &&
+                  state.equipas.any((t) => t.id == state.rivalId)) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Rival Direto: ${state.teamById(state.rivalId!).nome} (Clássico 2x bilheteira)',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.amber,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
         // Gestão Financeira (Bilheteira, Empréstimo Bancário e Prémio de Jogo)
         const Text(
           'Gestão Financeira',
@@ -144,7 +254,7 @@ class ClubScreen extends StatelessWidget {
                     ButtonSegment(value: 8, label: Text('€8 Caro')),
                   ],
                   selected: {state.precoBilhete},
-                  onSelectionChanged: (v) => onSetTicketPrice(v.first),
+                  onSelectionChanged: (v) => widget.onSetTicketPrice(v.first),
                 ),
               ],
             ),
@@ -157,7 +267,7 @@ class ClubScreen extends StatelessWidget {
                 : 'Promete bicho de jogo: +4 força e +8 Balneário (-€250)',
             buttonText: state.premioJogoAtivo ? 'ATIVO' : '€250',
             disabled: state.premioJogoAtivo,
-            onTap: onTriggerMatchBonus,
+            onTap: widget.onTriggerMatchBonus,
           ),
         ],
         Container(
@@ -208,12 +318,12 @@ class ClubScreen extends StatelessWidget {
               const SizedBox(width: 8),
               if (state.dividaBanco > 0)
                 OutlinedButton(
-                  onPressed: onRepayLoan,
+                  onPressed: widget.onRepayLoan,
                   child: const Text('Liquidar'),
                 )
               else
                 FilledButton(
-                  onPressed: onTakeLoan,
+                  onPressed: widget.onTakeLoan,
                   child: const Text('+€1500'),
                 ),
             ],
@@ -235,7 +345,7 @@ class ClubScreen extends StatelessWidget {
           title: 'Fisioterapia / Recuperação',
           subtitle: 'Recupera energia do plantel e reduz lesões (-€180)',
           buttonText: '€180',
-          onTap: () => onBuyItem('fisio'),
+          onTap: () => widget.onBuyItem('fisio'),
         ),
         if (state.mode == GameMode.treinador) ...[
           _ClubActionCard(
@@ -244,7 +354,7 @@ class ClubScreen extends StatelessWidget {
             subtitle: 'Evolui de Pelado -> Sintético -> Relva Natural (-€1200)',
             buttonText: state.nivelRelvado >= 3 ? 'MAX' : '€1200',
             disabled: state.nivelRelvado >= 3,
-            onTap: () => onBuyItem('relvado'),
+            onTap: () => widget.onBuyItem('relvado'),
           ),
           _ClubActionCard(
             icon: Icons.local_cafe_outlined,
@@ -252,7 +362,7 @@ class ClubScreen extends StatelessWidget {
             subtitle: 'Gera +€120 (N2) ou +€260 (N3) em cada jogo em casa (-€700)',
             buttonText: state.nivelBar >= 3 ? 'MAX' : '€700',
             disabled: state.nivelBar >= 3,
-            onTap: () => onBuyItem('bar_clube'),
+            onTap: () => widget.onBuyItem('bar_clube'),
           ),
           _ClubActionCard(
             icon: Icons.apartment_outlined,
@@ -260,7 +370,7 @@ class ClubScreen extends StatelessWidget {
             subtitle: 'Aumenta a qualidade (OVR) dos jovens promovidos (-€850)',
             buttonText: state.nivelAcademia >= 3 ? 'MAX' : '€850',
             disabled: state.nivelAcademia >= 3,
-            onTap: () => onBuyItem('academia_infra'),
+            onTap: () => widget.onBuyItem('academia_infra'),
           ),
           _ClubActionCard(
             icon: Icons.school_outlined,
@@ -270,7 +380,7 @@ class ClubScreen extends StatelessWidget {
                 : 'Sobe um talento da formação para os seniores (-€150)',
             buttonText: state.jovemPromovidoEstaEpoca ? 'FEITO' : '€150',
             disabled: state.jovemPromovidoEstaEpoca,
-            onTap: onPromoteYouth,
+            onTap: widget.onPromoteYouth,
           ),
         ] else ...[
           _ClubActionCard(
@@ -279,7 +389,7 @@ class ClubScreen extends StatelessWidget {
             subtitle: '+€40 extra por jogo por nível e +5 Reputação (-€550)',
             buttonText: state.nivelAgente >= 3 ? 'MAX' : '€550',
             disabled: state.nivelAgente >= 3,
-            onTap: () => onBuyItem('agente'),
+            onTap: () => widget.onBuyItem('agente'),
           ),
           _ClubActionCard(
             icon: Icons.store_outlined,
@@ -289,7 +399,7 @@ class ClubScreen extends StatelessWidget {
                 : 'Rendimento passivo de +€75 em todas as jornadas (-€1600)',
             buttonText: state.bensPessoais.contains('cafe_vila') ? 'ATIVO' : '€1600',
             disabled: state.bensPessoais.contains('cafe_vila'),
-            onTap: () => onBuyItem('cafe_vila'),
+            onTap: () => widget.onBuyItem('cafe_vila'),
           ),
           _ClubActionCard(
             icon: Icons.directions_car_outlined,
@@ -297,7 +407,7 @@ class ClubScreen extends StatelessWidget {
             subtitle: '+12 Reputação, +8 Moral e +5 Colegas (-€1100)',
             buttonText: state.bensPessoais.contains('carro') ? 'COMPRADO' : '€1100',
             disabled: state.bensPessoais.contains('carro'),
-            onTap: () => onBuyItem('carro'),
+            onTap: () => widget.onBuyItem('carro'),
           ),
           _ClubActionCard(
             icon: Icons.watch_outlined,
@@ -305,28 +415,42 @@ class ClubScreen extends StatelessWidget {
             subtitle: '+6 Reputação e +5 Moral (-€350)',
             buttonText: state.bensPessoais.contains('relogio') ? 'COMPRADO' : '€350',
             disabled: state.bensPessoais.contains('relogio'),
-            onTap: () => onBuyItem('relogio'),
+            onTap: () => widget.onBuyItem('relogio'),
           ),
           _ClubActionCard(
             icon: Icons.bolt,
             title: 'Bebida Energética Pré-Jogo',
             subtitle: 'Recuperação imediata de +35 Energia (-€60)',
             buttonText: '€60',
-            onTap: () => onBuyItem('energetico'),
+            onTap: () => widget.onBuyItem('energetico'),
           ),
           _ClubActionCard(
             icon: Icons.restaurant,
             title: 'Jantar com o Plantel',
             subtitle: 'Reforça laços: +12 Colegas e +8 Moral (-€140)',
             buttonText: '€140',
-            onTap: () => onBuyItem('jantar_colegas'),
+            onTap: () => widget.onBuyItem('jantar_colegas'),
           ),
           _ClubActionCard(
             icon: Icons.campaign,
             title: 'Oferecer Camisolas aos Adeptos',
             subtitle: 'Conquista a bancada: +14 Adeptos e +6 Moral (-€200)',
             buttonText: '€200',
-            onTap: () => onBuyItem('oferta_adeptos'),
+            onTap: () => widget.onBuyItem('oferta_adeptos'),
+          ),
+          _ClubActionCard(
+            icon: Icons.favorite_outline,
+            title: 'Jantar em Família / Namorada',
+            subtitle: '+16 Vida Pessoal e +8 Moral (-€80)',
+            buttonText: '€80',
+            onTap: () => widget.onBuyItem('jantar_familia'),
+          ),
+          _ClubActionCard(
+            icon: Icons.beach_access_outlined,
+            title: 'Escapadinha de Fim de Semana',
+            subtitle: '+28 Vida Pessoal, +15 Energia e +12 Moral (-€240)',
+            buttonText: '€240',
+            onTap: () => widget.onBuyItem('escapadinha'),
           ),
         ],
         const SizedBox(height: 16),
@@ -374,7 +498,7 @@ class ClubScreen extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                     )
                   : OutlinedButton(
-                      onPressed: () => onSelectSponsor(sp),
+                      onPressed: () => widget.onSelectSponsor(sp),
                       child: const Text('Assinar'),
                     ),
             ),
@@ -452,9 +576,9 @@ class ClubScreen extends StatelessWidget {
           }),
         const SizedBox(height: 16),
 
-        // Histórico de Decisões
+        // Totais de Carreira & Arquivo de Épocas
         const Text(
-          'Diário da Época',
+          'Totais de Carreira & Arquivo de Épocas',
           style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.bold,
@@ -462,7 +586,137 @@ class ClubScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        ...state.historico.take(10).map((entry) {
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _CareerStatCol(label: 'Jogos', value: '${state.carreiraJogos}'),
+              _CareerStatCol(
+                label: 'V-E-D',
+                value:
+                    '${state.carreiraVitorias}-${state.carreiraEmpates}-${state.carreiraDerrotas}',
+              ),
+              _CareerStatCol(label: '% Vitórias', value: '$winPct%'),
+              if (state.mode == GameMode.jogador)
+                _CareerStatCol(
+                  label: 'G / A Total',
+                  value:
+                      '${state.carreiraGolosJogador}G ${state.carreiraAssistenciasJogador}A',
+                )
+              else
+                _CareerStatCol(
+                  label: 'Épocas',
+                  value: '${state.epoca}',
+                ),
+            ],
+          ),
+        ),
+        if (state.historicoEpocas.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          ...state.historicoEpocas.map((s) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Época ${s.epoca} • ${s.clubeNome}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.greenSoft,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '${s.posicaoFinal}.º • ${s.desfecho}',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.green,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${s.associacaoNome} (${s.divisao}) • ${s.pontos} pts • ${s.vitorias}V ${s.empates}E ${s.derrotas}D • ${s.golosMarcados}:${s.golosSofridos}${state.mode == GameMode.jogador ? " • ${s.golosJogador}G ${s.assistenciasJogador}A" : ""}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+        const SizedBox(height: 16),
+
+        // Histórico de Decisões Filtrável (até 120 registos)
+        Row(
+          children: [
+            Text(
+              'Diário (${filteredHistory.length})',
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: AppColors.ink,
+              ),
+            ),
+            const Spacer(),
+            if (filteredHistory.length > 10)
+              TextButton(
+                onPressed: () =>
+                    setState(() => _showAllHistory = !_showAllHistory),
+                child: Text(
+                  _showAllHistory ? 'Ver menos' : 'Ver todos',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+          ],
+        ),
+        Wrap(
+          spacing: 6,
+          children: [
+            ('tudo', 'Tudo'),
+            ('jogos', 'Jogos'),
+            ('financas', 'Finanças'),
+            ('decisoes', 'Decisões'),
+          ].map((f) {
+            return ChoiceChip(
+              label: Text(f.$2, style: const TextStyle(fontSize: 11.5)),
+              selected: _diaryFilter == f.$1,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() => _diaryFilter = f.$1),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 8),
+        ...visibleHistory.map((entry) {
           return Container(
             margin: const EdgeInsets.only(bottom: 6),
             padding: const EdgeInsets.all(10),
@@ -495,10 +749,56 @@ class ClubScreen extends StatelessWidget {
           );
         }),
         const SizedBox(height: 18),
+        FilledButton.icon(
+          onPressed: widget.onExportSave,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.ink,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 13),
+          ),
+          icon: const Icon(Icons.copy_all_outlined, size: 18),
+          label: const Text(
+            'Copiar Código de Backup (DFC2)',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        const SizedBox(height: 10),
         OutlinedButton.icon(
-          onPressed: onExitToTitle,
+          onPressed: widget.onExitToTitle,
           icon: const Icon(Icons.home_outlined),
-          label: const Text('Voltar ao Menu Inicial'),
+          label: const Text('Voltar ao Menu Inicial (Trocar Slot)'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CareerStatCol extends StatelessWidget {
+  final String label;
+  final String value;
+  const _CareerStatCol({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+            color: AppColors.green,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10.5,
+            color: AppColors.inkMuted,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ],
     );

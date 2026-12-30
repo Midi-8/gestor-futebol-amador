@@ -151,3 +151,125 @@ class TrophyRecord {
         detalhe: json['detalhe'] as String,
       );
 }
+
+class ManagerJobOffer {
+  final String toTeamId;
+  final String toTeamName;
+  final String divisaoId;
+  final String divisaoNome;
+  final String serieId;
+  final String serieNome;
+  final int orcamentoInicial;
+
+  const ManagerJobOffer({
+    required this.toTeamId,
+    required this.toTeamName,
+    required this.divisaoId,
+    required this.divisaoNome,
+    required this.serieId,
+    required this.serieNome,
+    required this.orcamentoInicial,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'toTeamId': toTeamId,
+        'toTeamName': toTeamName,
+        'divisaoId': divisaoId,
+        'divisaoNome': divisaoNome,
+        'serieId': serieId,
+        'serieNome': serieNome,
+        'orcamentoInicial': orcamentoInicial,
+      };
+
+  factory ManagerJobOffer.fromJson(Map<String, dynamic> json) =>
+      ManagerJobOffer(
+        toTeamId: json['toTeamId'] as String,
+        toTeamName: json['toTeamName'] as String,
+        divisaoId: json['divisaoId'] as String,
+        divisaoNome: json['divisaoNome'] as String,
+        serieId: json['serieId'] as String? ?? '',
+        serieNome: json['serieNome'] as String? ?? 'Única',
+        orcamentoInicial: json['orcamentoInicial'] as int? ?? 2200,
+      );
+}
+
+class SeasonHistoryRecord {
+  final int epoca;
+  final String clubeNome;
+  final String associacaoNome;
+  final String divisao;
+  final int posicaoFinal;
+  final int totalEquipas;
+  final int pontos;
+  final int vitorias;
+  final int empates;
+  final int derrotas;
+  final int golosMarcados;
+  final int golosSofridos;
+  final String desfecho;
+  final int golosJogador;
+  final int assistenciasJogador;
+  final int jogosJogador;
+  final int reputacaoFinal;
+
+  const SeasonHistoryRecord({
+    required this.epoca,
+    required this.clubeNome,
+    required this.associacaoNome,
+    required this.divisao,
+    required this.posicaoFinal,
+    required this.totalEquipas,
+    required this.pontos,
+    required this.vitorias,
+    required this.empates,
+    required this.derrotas,
+    required this.golosMarcados,
+    required this.golosSofridos,
+    required this.desfecho,
+    this.golosJogador = 0,
+    this.assistenciasJogador = 0,
+    this.jogosJogador = 0,
+    this.reputacaoFinal = 25,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'epoca': epoca,
+        'clubeNome': clubeNome,
+        'associacaoNome': associacaoNome,
+        'divisao': divisao,
+        'posicaoFinal': posicaoFinal,
+        'totalEquipas': totalEquipas,
+        'pontos': pontos,
+        'vitorias': vitorias,
+        'empates': empates,
+        'derrotas': derrotas,
+        'golosMarcados': golosMarcados,
+        'golosSofridos': golosSofridos,
+        'desfecho': desfecho,
+        'golosJogador': golosJogador,
+        'assistenciasJogador': assistenciasJogador,
+        'jogosJogador': jogosJogador,
+        'reputacaoFinal': reputacaoFinal,
+      };
+
+  factory SeasonHistoryRecord.fromJson(Map<String, dynamic> json) =>
+      SeasonHistoryRecord(
+        epoca: json['epoca'] as int? ?? 1,
+        clubeNome: json['clubeNome'] as String? ?? '',
+        associacaoNome: json['associacaoNome'] as String? ?? '',
+        divisao: json['divisao'] as String? ?? '',
+        posicaoFinal: json['posicaoFinal'] as int? ?? 1,
+        totalEquipas: json['totalEquipas'] as int? ?? 16,
+        pontos: json['pontos'] as int? ?? 0,
+        vitorias: json['vitorias'] as int? ?? 0,
+        empates: json['empates'] as int? ?? 0,
+        derrotas: json['derrotas'] as int? ?? 0,
+        golosMarcados: json['golosMarcados'] as int? ?? 0,
+        golosSofridos: json['golosSofridos'] as int? ?? 0,
+        desfecho: json['desfecho'] as String? ?? 'Concluída',
+        golosJogador: json['golosJogador'] as int? ?? 0,
+        assistenciasJogador: json['assistenciasJogador'] as int? ?? 0,
+        jogosJogador: json['jogosJogador'] as int? ?? 0,
+        reputacaoFinal: json['reputacaoFinal'] as int? ?? 25,
+      );
+}

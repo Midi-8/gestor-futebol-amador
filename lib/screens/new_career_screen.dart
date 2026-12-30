@@ -280,7 +280,9 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
               if (_mode == GameMode.treinador || _createCustomPlayer) ...[
                 TextField(
                   controller: _nameController,
+                  maxLength: 28,
                   decoration: InputDecoration(
+                    counterText: '',
                     labelText: _mode == GameMode.treinador
                         ? 'Nome do Treinador'
                         : 'Nome do Jogador',
@@ -433,8 +435,10 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
               const SizedBox(height: 8),
               TextField(
                 controller: _clubSearchController,
+                maxLength: 40,
                 onChanged: (v) => setState(() => _clubSearch = v),
                 decoration: const InputDecoration(
+                  counterText: '',
                   hintText: 'Pesquisar clube...',
                   prefixIcon: Icon(Icons.search, size: 20),
                   isDense: true,

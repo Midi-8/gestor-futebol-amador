@@ -12,19 +12,23 @@ import '../models/sponsor.dart';
 class MatchSummaryResult {
   final CareerState nextState;
   final int receitasTotais;
+  final List<String> detalhesFinanceiros;
   final int deltaDirecao;
   final int deltaBalneario;
   final int deltaAdeptos;
   final String? lesaoNoticia;
+  final String? suspensaoNoticia;
   final String? bonusPatrocinador;
 
   const MatchSummaryResult({
     required this.nextState,
     required this.receitasTotais,
+    this.detalhesFinanceiros = const [],
     required this.deltaDirecao,
     required this.deltaBalneario,
     required this.deltaAdeptos,
     this.lesaoNoticia,
+    this.suspensaoNoticia,
     this.bonusPatrocinador,
   });
 }
@@ -33,6 +37,15 @@ class GameEngine {
   final Random _rng;
 
   GameEngine({Random? rng}) : _rng = rng ?? Random();
+
+  static String _sanitizeName(String raw, String fallback) {
+    final cleaned = raw
+        .replaceAll(RegExp(r'[\x00-\x1F\x7F<>]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.isEmpty) return fallback;
+    return cleaned.length > 28 ? cleaned.substring(0, 28) : cleaned;
+  }
 
   CareerState createNewCareer({
     required GameMode mode,
@@ -45,6 +58,10 @@ class GameEngine {
     String? existingPlayerId,
     int? previewSeed,
   }) {
+    final safeName = _sanitizeName(
+      name,
+      mode == GameMode.treinador ? 'Mister Distrital' : 'Craque da Vila',
+    );
     final af = PortugalAfsData.findAssociation(associacaoId);
     final division = PortugalAfsData.findDivision(af, divisaoId);
     final series = division.findSeries(serieId);
@@ -72,7 +89,7 @@ class GameEngine {
           userPlayerId = 'user_custom_player';
           final customPlayer = Player(
             id: userPlayerId!,
-            nome: name,
+            nome: safeName,
             posicao: pos,
             idade: 19,
             remate: pos == PlayerPosition.ava ? 65 : 54,
@@ -104,9 +121,24 @@ class GameEngine {
       orElse: () => updatedTeams.first,
     );
 
+    // Definir rival direto (clube mais próximo em força) e capitão inicial
+    final userTeamObj = updatedTeams.firstWhere((t) => t.id == selectedTeamId);
+    final otherClubs =
+        updatedTeams.where((t) => t.id != selectedTeamId).toList()
+          ..sort((a, b) => (a.forcaBase - userTeamObj.forcaBase)
+              .abs()
+              .compareTo((b.forcaBase - userTeamObj.forcaBase).abs()));
+    final rivalId = otherClubs.isNotEmpty ? otherClubs.first.id : null;
+    final initialCaptain = userTeamObj.plantel.isNotEmpty
+        ? (List<Player>.from(userTeamObj.plantel)
+              ..sort((a, b) => (b.overall + b.idade).compareTo(a.overall + a.idade)))
+            .first
+            .id
+        : null;
+
     return CareerState(
       mode: mode,
-      managerOrPlayerName: name,
+      managerOrPlayerName: safeName,
       userTeamId: selectedTeamId,
       userPlayerId: userPlayerId,
       associacaoId: af.id,
@@ -123,6 +155,8 @@ class GameEngine {
       relacaoAdeptos: 58,
       energiaPessoal: 95,
       moralGeral: 70,
+      capitaoId: initialCaptain,
+      rivalId: rivalId,
       dilemaAtualId: firstDilemma.id,
       patrocinador: DistritalData.patrocinadores.first,
       equipas: updatedTeams,
@@ -142,8 +176,8 @@ class GameEngine {
               ? 'Apresentação no clube'
               : 'Assinatura de contrato',
           detalhe: mode == GameMode.treinador
-              ? '$name assumiu o comando técnico na ${af.nome} (${division.nome}).'
-              : '$name juntou-se ao plantel na ${af.nome} (${division.nome}).',
+              ? '$safeName assumiu o comando técnico na ${af.nome} (${division.nome}).'
+              : '$safeName juntou-se ao plantel na ${af.nome} (${division.nome}).',
         ),
       ],
     );
@@ -289,7 +323,7 @@ class GameEngine {
           titulo: 'Treino ${intensity.label}',
           detalhe: summary,
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
 
@@ -301,6 +335,17 @@ class GameEngine {
     DilemmaEvent event,
     DilemmaOption option,
   ) {
+    final allOptionsCostMoney = event.opcoes.every((o) => o.deltaDinheiro < 0);
+    if (!event.isFollowUpOnly &&
+        !allOptionsCostMoney &&
+        option.deltaDinheiro < 0 &&
+        state.dinheiro < -option.deltaDinheiro) {
+      return (
+        state,
+        'Saldo insuficiente (€${-option.deltaDinheiro}) para esta opção. Escolhe outra alternativa ou recorre ao Banco Local.'
+      );
+    }
+
     String? injuredName;
     final updatedTeams = state.equipas.map((team) {
       if (team.id != state.userTeamId) return team;
@@ -333,6 +378,12 @@ class GameEngine {
       nextEffects.add(option.ativarEfeito!);
     }
 
+    final nextSkills = List<String>.from(state.habilidadesJogador);
+    if (option.desbloquearHabilidade != null &&
+        !nextSkills.contains(option.desbloquearHabilidade)) {
+      nextSkills.add(option.desbloquearHabilidade!);
+    }
+
     final nextState = state.copyWith(
       dilemaResolvidoEstaSemana: true,
       dinheiro: state.dinheiro + option.deltaDinheiro,
@@ -343,13 +394,18 @@ class GameEngine {
       moralGeral: state.moralGeral + option.deltaMoral,
       bonusProximoJogo: state.bonusProximoJogo + option.bonusProximoJogo,
       reputacao: state.reputacao + option.deltaReputacao,
+      relacaoVidaPessoal: state.relacaoVidaPessoal + option.deltaVidaPessoal,
+      nivelDisciplina: state.nivelDisciplina + option.deltaDisciplina,
+      nivelLealdade: state.nivelLealdade + option.deltaLealdade,
       efeitosAtivos: nextEffects,
+      habilidadesJogador: nextSkills,
       eventoAgendadoId: option.agendarEventoId ?? state.eventoAgendadoId,
       eventoAgendadoJornada: option.agendarEventoId != null
           ? state.jornadaAtual + option.agendarEmJornadas
           : state.eventoAgendadoJornada,
       equipas: updatedTeams,
-      manchetes: option.ativarEfeito != null
+      manchetes: (option.ativarEfeito != null ||
+              option.desbloquearHabilidade != null)
           ? ['${event.titulo}: ${option.texto}', ...state.manchetes.take(7)]
           : state.manchetes,
       historico: [
@@ -358,32 +414,257 @@ class GameEngine {
           titulo: event.titulo,
           detalhe: '${option.texto} — $msg',
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
 
     return (nextState, msg);
   }
 
+  /// Espiar o próximo adversário (Modo Treinador): gera relatório real + recomendação tática +3 força
+  (CareerState, String) scoutNextOpponent(CareerState state) {
+    if (state.espiouEstaSemana) {
+      return (state, 'Já espiaste o próximo adversário esta semana.');
+    }
+    final fixture = state.proximoJogoUsuario;
+    if (fixture == null) {
+      return (state, 'Não há jogo marcado nesta jornada.');
+    }
+    const cost = 90;
+    if (state.dinheiro < cost) {
+      return (state, 'Saldo insuficiente (€$cost) para enviar olheiro.');
+    }
+
+    final oppId = fixture.homeTeamId == state.userTeamId
+        ? fixture.awayTeamId
+        : fixture.homeTeamId;
+    final opp = state.teamById(oppId);
+    final home = state.teamById(fixture.homeTeamId);
+
+    final attackers = opp.plantel
+        .where((p) => p.posicao == PlayerPosition.ava)
+        .toList();
+    final defenders = opp.plantel
+        .where((p) => p.posicao == PlayerPosition.def)
+        .toList();
+    final avgAtt = attackers.isEmpty
+        ? opp.forcaBase
+        : attackers.fold<int>(0, (s, p) => s + p.overall) ~/ attackers.length;
+    final avgDef = defenders.isEmpty
+        ? opp.forcaBase
+        : defenders.fold<int>(0, (s, p) => s + p.overall) ~/ defenders.length;
+    final star = opp.plantel.isNotEmpty
+        ? (List<Player>.from(opp.plantel)
+              ..sort((a, b) => b.overall.compareTo(a.overall)))
+            .first
+        : null;
+
+    String recommendation;
+    if (avgAtt > avgDef + 2) {
+      recommendation =
+          'Ataque forte ($avgAtt) vs defesa vulnerável ($avgDef). Recomendado: Bloco Baixo ou contra-ataque rápido.';
+    } else if (avgDef > avgAtt + 2) {
+      recommendation =
+          'Defesa sólida ($avgDef), ataque modesto ($avgAtt). Recomendado: Pressão Alta para sufocar a saída.';
+    } else {
+      recommendation =
+          'Equipa equilibrada (OVR ${opp.forcaEfetiva}). Em ${home.pitchType.label}, Jogo Duro ou Equilibrado rende bem.';
+    }
+    final starLine = star != null
+        ? ' Atenção a ${star.nome} (${star.posicao.shortLabel}, OVR ${star.overall}).'
+        : '';
+    final report = '${opp.nome}: $recommendation$starLine (+3 força tática aplicada!)';
+
+    final next = state.copyWith(
+      dinheiro: state.dinheiro - cost,
+      espiouEstaSemana: true,
+      relatorioAdversario: report,
+      bonusProximoJogo: state.bonusProximoJogo + 3,
+      historico: [
+        CareerLogEntry(
+          jornada: state.jornadaAtual,
+          titulo: 'Relatório de Olheiro: ${opp.nome}',
+          detalhe: report,
+        ),
+        ...state.historico.take(119),
+      ],
+    );
+    return (next, 'Relatório pronto! +3 de preparação tática para o jogo.');
+  }
+
+  /// Reunião de Balneário (Treinador): disponível a cada 3 jornadas ou em crise
+  (CareerState, String) holdTeamMeeting(CareerState state, String tone) {
+    final cooldownOk =
+        (state.jornadaAtual - state.ultimaReuniaoJornada) >= 3 || state.emCrise;
+    if (!cooldownOk) {
+      return (
+        state,
+        'Já fizeste uma reunião recentemente. Aguarda mais jornadas.'
+      );
+    }
+
+    if (tone == 'unir') {
+      return (
+        state.copyWith(
+          ultimaReuniaoJornada: state.jornadaAtual,
+          relacaoBalneario: state.relacaoBalneario + 10,
+          moralGeral: state.moralGeral + 9,
+          nivelDisciplina: state.nivelDisciplina - 4,
+          manchetes: [
+            'Balneário unido: ${state.managerOrPlayerName} fechou o grupo antes da jornada.',
+            ...state.manchetes.take(7),
+          ],
+        ),
+        'Reunião inspiradora! +10 Balneário e +9 Moral!'
+      );
+    } else if (tone == 'exigir') {
+      return (
+        state.copyWith(
+          ultimaReuniaoJornada: state.jornadaAtual,
+          bonusProximoJogo: state.bonusProximoJogo + 4,
+          nivelDisciplina: state.nivelDisciplina + 8,
+          relacaoBalneario: state.relacaoBalneario - 4,
+          relacaoDirecao: state.relacaoDirecao + 5,
+        ),
+        'Discurso duro no balneário! +4 força para o jogo e +8 Disciplina.'
+      );
+    } else {
+      final updatedTeams = state.equipas.map((t) {
+        if (t.id != state.userTeamId) return t;
+        return t.copyWith(
+          plantel: t.plantel
+              .map((p) => p.copyWith(energia: p.energia + 12, moral: p.moral + 5))
+              .toList(),
+        );
+      }).toList();
+      return (
+        state.copyWith(
+          ultimaReuniaoJornada: state.jornadaAtual,
+          energiaPessoal: state.energiaPessoal + 10,
+          moralGeral: state.moralGeral + 6,
+          relacaoBalneario: state.relacaoBalneario + 6,
+          equipas: updatedTeams,
+        ),
+        'Dia de folga extra concedido! +12 Energia a todo o plantel!'
+      );
+    }
+  }
+
+  (CareerState, String) setCaptain(CareerState state, String playerId) {
+    final team = state.userTeam;
+    final target = team.plantel.firstWhere((p) => p.id == playerId);
+    final updatedTeams = state.equipas.map((t) {
+      if (t.id != state.userTeamId) return t;
+      return t.copyWith(
+        plantel: t.plantel
+            .map((p) => p.id == playerId ? p.copyWith(moral: p.moral + 10) : p)
+            .toList(),
+      );
+    }).toList();
+    return (
+      state.copyWith(
+        capitaoId: playerId,
+        relacaoBalneario: state.relacaoBalneario + 4,
+        equipas: updatedTeams,
+      ),
+      '${target.nome} é o novo Capitão de Equipa!'
+    );
+  }
+
+  /// Rotina Trabalho + Futebol (Modo Jogador)
+  (CareerState, String) setPlayerJob(CareerState state, String jobKey) {
+    if (jobKey == 'personal_online' && state.reputacao < 50) {
+      return (
+        state,
+        'Precisas de pelo menos 50 de Reputação para abrir o teu projeto de Treino Online!'
+      );
+    }
+    final label = switch (jobKey) {
+      'sem_emprego' => 'Foco Total no Futebol (€0/jorn., +8 Energia)',
+      'armazem' => 'Turno no Armazém (+€170/jorn., -13 Energia)',
+      'personal_online' => 'Treino Online (+€220/jorn., -4 Energia)',
+      _ => 'Part-Time no Café (+€95/jorn., -6 Energia)',
+    };
+    return (
+      state.copyWith(empregoAtual: jobKey),
+      'Rotina semanal alterada: $label.'
+    );
+  }
+
+  /// Desbloquear Habilidade Especial com impacto real nos Mini-Jogos 2D (Modo Jogador)
+  (CareerState, String) unlockPlayerSkill(CareerState state, String skillKey) {
+    if (state.habilidadesJogador.contains(skillKey)) {
+      return (state, 'Já dominas esta habilidade especial!');
+    }
+    const cost = 400;
+    if (state.dinheiro < cost) {
+      return (state, 'Saldo insuficiente (€$cost) para treinar esta especialidade.');
+    }
+
+    final updatedTeams = state.equipas.map((t) {
+      if (t.id != state.userTeamId) return t;
+      return t.copyWith(
+        plantel: t.plantel.map((p) {
+          if (p.id != state.userPlayerId) return p;
+          if (skillKey == 'pe_canhao') return p.copyWith(remate: p.remate + 4);
+          if (skillKey == 'mestre_curva') return p.copyWith(passe: p.passe + 4);
+          if (skillKey == 'pulmao_aco') {
+            return p.copyWith(velocidade: p.velocidade + 3);
+          }
+          return p.copyWith(remate: p.remate + 2, passe: p.passe + 2);
+        }).toList(),
+      );
+    }).toList();
+
+    final title = switch (skillKey) {
+      'pe_canhao' => 'Pé Canhão (remates mais rápidos e imunes à lama)',
+      'mestre_curva' => 'Mestre da Trivela (curva extra em livres e cantos)',
+      'sangue_frio' => 'Sangue Frio (GR mais lento nos penáltis e 1v1)',
+      'pulmao_aco' => 'Pulmão de Aço (desgaste físico muito menor)',
+      _ => skillKey,
+    };
+
+    return (
+      state.copyWith(
+        dinheiro: state.dinheiro - cost,
+        habilidadesJogador: [...state.habilidadesJogador, skillKey],
+        reputacao: state.reputacao + 5,
+        equipas: updatedTeams,
+        manchetes: [
+          '${state.managerOrPlayerName} aperfeiçoou uma nova arma em campo: $title!',
+          ...state.manchetes.take(7),
+        ],
+      ),
+      'Habilidade desbloqueada: $title!'
+    );
+  }
+
   (CareerState, String) setSeasonPromise(CareerState state, String promiseKey) {
+    final isPlayer = state.mode == GameMode.jogador;
     int cashBonus;
     int fansDelta;
     String label;
     switch (promiseKey) {
       case 'titulo':
-        cashBonus = 600;
+        cashBonus = isPlayer ? 350 : 600;
         fansDelta = 10;
-        label = 'Lutar pelo Título (1.º lugar)';
+        label = isPlayer
+            ? 'Levar o clube ao Título (1.º lugar)'
+            : 'Lutar pelo Título (1.º lugar)';
         break;
       case 'subida':
-        cashBonus = 320;
+        cashBonus = isPlayer ? 200 : 320;
         fansDelta = 6;
-        label = 'Lutar pela Subida (Top 3)';
+        label = isPlayer
+            ? 'Brilhar e acabar no Top 3'
+            : 'Lutar pela Subida (Top 3)';
         break;
       default:
-        cashBonus = 120;
+        cashBonus = isPlayer ? 100 : 120;
         fansDelta = 0;
-        label = 'Garantir Manutenção Segura';
+        label = isPlayer
+            ? 'Consolidar lugar e garantir manutenção'
+            : 'Garantir Manutenção Segura';
         break;
     }
 
@@ -393,29 +674,46 @@ class GameEngine {
       relacaoAdeptos: state.relacaoAdeptos + fansDelta,
       relacaoDirecao: state.relacaoDirecao + 5,
       manchetes: [
-        '${state.managerOrPlayerName} promete à Direção: "$label" (+€$cashBonus de orçamento).',
+        isPlayer
+            ? '${state.managerOrPlayerName} define meta pessoal: "$label" (+€$cashBonus de prémio de assinatura).'
+            : '${state.managerOrPlayerName} promete à Direção: "$label" (+€$cashBonus de orçamento).',
         ...state.manchetes.take(7),
       ],
       historico: [
         CareerLogEntry(
           jornada: state.jornadaAtual,
-          titulo: 'Promessa à Direção',
-          detalhe: '$label • Orçamento extra: +€$cashBonus.',
+          titulo: isPlayer ? 'Meta Pessoal da Época' : 'Promessa à Direção',
+          detalhe: '$label • Bónus imediato: +€$cashBonus.',
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
-    return (next, 'Promessa registada: $label (+€$cashBonus)!');
+    return (next, 'Objetivo registado: $label (+€$cashBonus)!');
   }
 
-  CareerState toggleStarter(CareerState state, String playerId) {
+  (CareerState, String?) toggleStarter(CareerState state, String playerId) {
     final team = state.userTeam;
     final target = team.plantel.firstWhere((p) => p.id == playerId);
-    if (target.estaLesionado) return state;
+    if (target.estaLesionado) {
+      return (
+        state,
+        '${target.nome} está lesionado (${target.lesaoJornadas} jorn.) e não pode ir a jogo.'
+      );
+    }
+    if (target.estaSuspenso) {
+      return (
+        state,
+        '${target.nome} cumpre suspensão (${target.suspensoJornadas} jorn.) e não pode ser titular.'
+      );
+    }
 
-    final currentStarters = team.plantel.where((p) => p.titular).length;
+    final currentStarters =
+        team.plantel.where((p) => p.titular && !p.estaIndisponivel).length;
     if (!target.titular && currentStarters >= 11) {
-      return state;
+      return (
+        state,
+        'Já tens 11 titulares! Tira primeiro um titular antes de colocar ${target.nome}.'
+      );
     }
 
     final updatedTeams = state.equipas.map((t) {
@@ -427,7 +725,216 @@ class GameEngine {
       );
     }).toList();
 
-    return state.copyWith(equipas: updatedTeams);
+    return (state.copyWith(equipas: updatedTeams), null);
+  }
+
+  (CareerState, String) autoPickBestEleven(CareerState state) {
+    final team = state.userTeam;
+    final available =
+        team.plantel.where((p) => !p.estaIndisponivel).toList();
+    if (available.isEmpty) {
+      return (state, 'Sem jogadores disponíveis para montar o 11.');
+    }
+
+    int score(Player p) => p.overall * 2 + (p.energia ~/ 5);
+    available.sort((a, b) => score(b).compareTo(score(a)));
+
+    final targetCounts = switch (state.formacao) {
+      Formation.f442 => {
+          PlayerPosition.gr: 1,
+          PlayerPosition.def: 4,
+          PlayerPosition.med: 4,
+          PlayerPosition.ava: 2,
+        },
+      Formation.f433 => {
+          PlayerPosition.gr: 1,
+          PlayerPosition.def: 4,
+          PlayerPosition.med: 3,
+          PlayerPosition.ava: 3,
+        },
+      Formation.f352 => {
+          PlayerPosition.gr: 1,
+          PlayerPosition.def: 3,
+          PlayerPosition.med: 5,
+          PlayerPosition.ava: 2,
+        },
+      Formation.f4231 => {
+          PlayerPosition.gr: 1,
+          PlayerPosition.def: 4,
+          PlayerPosition.med: 5,
+          PlayerPosition.ava: 1,
+        },
+      Formation.f532 => {
+          PlayerPosition.gr: 1,
+          PlayerPosition.def: 5,
+          PlayerPosition.med: 3,
+          PlayerPosition.ava: 2,
+        },
+    };
+
+    final chosenIds = <String>{};
+    for (final entry in targetCounts.entries) {
+      final matching = available
+          .where((p) => p.posicao == entry.key && !chosenIds.contains(p.id))
+          .take(entry.value);
+      for (final p in matching) {
+        chosenIds.add(p.id);
+      }
+    }
+    for (final p in available) {
+      if (chosenIds.length >= 11) break;
+      chosenIds.add(p.id);
+    }
+
+    final updatedTeams = state.equipas.map((t) {
+      if (t.id != state.userTeamId) return t;
+      return t.copyWith(
+        plantel: t.plantel
+            .map((p) => p.copyWith(titular: chosenIds.contains(p.id)))
+            .toList(),
+      );
+    }).toList();
+
+    return (
+      state.copyWith(
+        equipas: updatedTeams,
+        posicoesTaticas: const {},
+      ),
+      'Melhor 11 selecionado automaticamente (${state.formacao.label})!'
+    );
+  }
+
+  CareerState updatePlayerPitchPosition(
+    CareerState state,
+    String playerId,
+    double x,
+    double y,
+  ) {
+    final next = Map<String, List<double>>.from(state.posicoesTaticas);
+    next[playerId] = [x.clamp(0.08, 0.92), y.clamp(0.10, 0.92)];
+    return state.copyWith(posicoesTaticas: next);
+  }
+
+  (CareerState, String) swapPlayersInSquad(
+    CareerState state,
+    String playerAId,
+    String playerBId,
+  ) {
+    if (playerAId == playerBId) return (state, '');
+    final team = state.userTeam;
+    final pA = team.plantel.firstWhere((p) => p.id == playerAId);
+    final pB = team.plantel.firstWhere((p) => p.id == playerBId);
+
+    if (pA.estaIndisponivel && !pA.titular) {
+      return (state, '${pA.nome} está indisponível (lesão/suspensão).');
+    }
+    if (pB.estaIndisponivel && !pB.titular) {
+      return (state, '${pB.nome} está indisponível (lesão/suspensão).');
+    }
+
+    // Trocar coordenadas no relvado entre os dois jogadores
+    final nextPositions = Map<String, List<double>>.from(state.posicoesTaticas);
+    final posA = nextPositions[playerAId];
+    final posB = nextPositions[playerBId];
+
+    // Se ambos são titulares, trocam de posição no campo (e ordem no plantel)
+    if (pA.titular && pB.titular) {
+      if (posA != null) {
+        nextPositions[playerBId] = posA;
+      } else {
+        nextPositions.remove(playerBId);
+      }
+      if (posB != null) {
+        nextPositions[playerAId] = posB;
+      } else {
+        nextPositions.remove(playerAId);
+      }
+      final updatedTeams = state.equipas.map((t) {
+        if (t.id != state.userTeamId) return t;
+        final list = List<Player>.from(t.plantel);
+        final iA = list.indexWhere((p) => p.id == playerAId);
+        final iB = list.indexWhere((p) => p.id == playerBId);
+        if (iA != -1 && iB != -1) {
+          final tmp = list[iA];
+          list[iA] = list[iB];
+          list[iB] = tmp;
+        }
+        return t.copyWith(plantel: list);
+      }).toList();
+      return (
+        state.copyWith(equipas: updatedTeams, posicoesTaticas: nextPositions),
+        'Posições trocadas: ${pA.nome} <-> ${pB.nome}.'
+      );
+    }
+
+    // Um é titular e o outro é suplente -> troca direta herdando a posição no relvado!
+    final starter = pA.titular ? pA : pB;
+    final sub = pA.titular ? pB : pA;
+    final starterPos = nextPositions.remove(starter.id);
+    if (starterPos != null) {
+      nextPositions[sub.id] = starterPos;
+    }
+
+    final updatedTeams = state.equipas.map((t) {
+      if (t.id != state.userTeamId) return t;
+      return t.copyWith(
+        plantel: t.plantel.map((p) {
+          if (p.id == starter.id) return p.copyWith(titular: false);
+          if (p.id == sub.id) return p.copyWith(titular: true);
+          return p;
+        }).toList(),
+      );
+    }).toList();
+
+    return (
+      state.copyWith(equipas: updatedTeams, posicoesTaticas: nextPositions),
+      '${sub.nome} entrou no 11 no lugar de ${starter.nome}!'
+    );
+  }
+
+  int estimatePlayerSaleValue(Player p) {
+    final base = 140 + (p.overall - 50).clamp(0, 35) * 16;
+    final ageFactor = p.idade <= 23 ? 1.2 : (p.idade >= 32 ? 0.7 : 1.0);
+    return (base * ageFactor).round();
+  }
+
+  (CareerState, String) sellPlayer(CareerState state, String playerId) {
+    final team = state.userTeam;
+    if (team.plantel.length <= 13) {
+      return (
+        state,
+        'Precisas de manter pelo menos 13 jogadores no plantel para competir.'
+      );
+    }
+    final target = team.plantel.firstWhere((p) => p.id == playerId);
+    if (target.isUser) {
+      return (state, 'Não podes vender o teu próprio jogador.');
+    }
+    final value = estimatePlayerSaleValue(target);
+    final updatedTeams = state.equipas.map((t) {
+      if (t.id != state.userTeamId) return t;
+      return t.copyWith(
+        plantel: t.plantel.where((p) => p.id != playerId).toList(),
+      );
+    }).toList();
+
+    return (
+      state.copyWith(
+        dinheiro: state.dinheiro + value,
+        relacaoDirecao: state.relacaoDirecao + 3,
+        relacaoBalneario: state.relacaoBalneario - 2,
+        equipas: updatedTeams,
+        historico: [
+          CareerLogEntry(
+            jornada: state.jornadaAtual,
+            titulo: 'Venda de ${target.nome}',
+            detalhe: 'Transferido por +€$value (OVR ${target.overall}).',
+          ),
+          ...state.historico.take(119),
+        ],
+      ),
+      '${target.nome} vendido por +€$value!'
+    );
   }
 
   CareerState selectSponsor(CareerState state, Sponsor sponsor) {
@@ -440,7 +947,7 @@ class GameEngine {
           detalhe:
               'Acordo com ${sponsor.nome} (€${sponsor.valorPorJogo}/jogo).',
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
   }
@@ -697,6 +1204,31 @@ class GameEngine {
           'Investiste no Café da Vila! Rende +€75 passivos em todas as jornadas!'
         );
 
+      case 'jantar_familia':
+        const cost = 80;
+        if (state.dinheiro < cost) return (state, 'Saldo insuficiente (€$cost).');
+        return (
+          state.copyWith(
+            dinheiro: state.dinheiro - cost,
+            relacaoVidaPessoal: state.relacaoVidaPessoal + 16,
+            moralGeral: state.moralGeral + 8,
+          ),
+          'Jantar especial em família! +16 Vida Pessoal e +8 Moral.'
+        );
+
+      case 'escapadinha':
+        const cost = 240;
+        if (state.dinheiro < cost) return (state, 'Saldo insuficiente (€$cost).');
+        return (
+          state.copyWith(
+            dinheiro: state.dinheiro - cost,
+            relacaoVidaPessoal: state.relacaoVidaPessoal + 28,
+            energiaPessoal: state.energiaPessoal + 15,
+            moralGeral: state.moralGeral + 12,
+          ),
+          'Fim de semana relaxante! +28 Vida Pessoal, +15 Energia e +12 Moral.'
+        );
+
       default:
         return (state, 'Item desconhecido.');
     }
@@ -730,7 +1262,7 @@ class GameEngine {
             titulo: 'Empréstimo Bancário (+€1500)',
             detalhe: 'Prestação de €180/jornada até liquidar €1800.',
           ),
-          ...state.historico.take(24),
+          ...state.historico.take(119),
         ],
       ),
       'Empréstimo de €1500 aprovado! Vais pagar €180/jornada (total €1800).'
@@ -838,7 +1370,7 @@ class GameEngine {
             titulo: 'Jovem da Formação Promovido',
             detalhe: '$nome (${pos.label}, ${youth.idade} anos, OVR ${youth.overall}).',
           ),
-          ...state.historico.take(24),
+          ...state.historico.take(119),
         ],
       ),
       'Jovem $nome (${pos.shortLabel}, OVR ${youth.overall}) promovido aos seniores!'
@@ -861,6 +1393,11 @@ class GameEngine {
   }
 
   bool isDerbyMatch(CareerState state, Fixture fixture) {
+    if (state.rivalId != null &&
+        (fixture.homeTeamId == state.rivalId ||
+            fixture.awayTeamId == state.rivalId)) {
+      return true;
+    }
     final table = state.tabelaClassificativa;
     final hIdx = table.indexWhere((t) => t.id == fixture.homeTeamId);
     final aIdx = table.indexWhere((t) => t.id == fixture.awayTeamId);
@@ -877,6 +1414,8 @@ class GameEngine {
     required double matchRating,
     Set<String> yellowCardPlayerIds = const {},
     Set<String> redCardPlayerIds = const {},
+    Map<String, int> finalPitchEnergies = const {},
+    Set<String> playedPlayerIds = const {},
   }) {
     final isHome = userFixture.homeTeamId == state.userTeamId;
     final userGoals = isHome ? homeGoals : awayGoals;
@@ -904,8 +1443,9 @@ class GameEngine {
       return f.copyWith(homeGoals: hGoals, awayGoals: aGoals, played: true);
     }).toList();
 
-    // Recalcular tabela e aplicar fadiga/lesões
+    // Recalcular tabela e aplicar fadiga, lesões e suspensões reais
     String? lesaoNoticia;
+    String? suspensaoNoticia;
     final roundFixtures =
         updatedFixtures.where((f) => f.jornada == state.jornadaAtual).toList();
 
@@ -929,35 +1469,61 @@ class GameEngine {
       List<Player> updatedSquad = team.plantel;
       if (team.id == state.userTeamId) {
         updatedSquad = team.plantel.map((p) {
-          if (p.estaLesionado) {
+          if (p.estaLesionado || p.estaSuspenso) {
             return p.copyWith(
-              lesaoJornadas: p.lesaoJornadas - 1,
+              lesaoJornadas: p.estaLesionado ? p.lesaoJornadas - 1 : 0,
+              suspensoJornadas: p.estaSuspenso ? p.suspensoJornadas - 1 : 0,
               energia: p.energia + 14,
             );
           }
 
+          final participated = playedPlayerIds.isEmpty
+              ? p.titular
+              : playedPlayerIds.contains(p.id);
+          final energyLoss =
+              state.efeitosAtivos.contains('staff_fisico') ? 9 : 13;
+          final nextEnergy = finalPitchEnergies.containsKey(p.id)
+              ? finalPitchEnergies[p.id]!
+              : (participated ? p.energia - energyLoss : p.energia + 14);
+
           int newInjury = 0;
           final injuryRate =
-              state.efeitosAtivos.contains('staff_fisico') ? 0.11 : 0.25;
-          final energyLoss =
-              state.efeitosAtivos.contains('staff_fisico') ? 10 : 14;
-          if (p.titular && p.energia < 38 && _rng.nextDouble() < injuryRate && lesaoNoticia == null) {
+              state.efeitosAtivos.contains('staff_fisico') ? 0.11 : 0.24;
+          if (participated &&
+              nextEnergy < 38 &&
+              _rng.nextDouble() < injuryRate &&
+              lesaoNoticia == null) {
             newInjury = 2;
-            lesaoNoticia = '${p.nome} lesionou-se por excesso de fadiga (2 jornadas).';
+            lesaoNoticia =
+                '${p.nome} lesionou-se por excesso de fadiga (2 jornadas).';
           }
 
           final isUserP = p.id == state.userPlayerId;
           final gotYellow = yellowCardPlayerIds.contains(p.id) ? 1 : 0;
           final gotRed = redCardPlayerIds.contains(p.id) ? 1 : 0;
+          final totalYellows = p.amarelos + gotYellow;
+          int newSusp = 0;
+          if (gotRed > 0) {
+            newSusp = 1;
+            suspensaoNoticia ??=
+                '${p.nome} cumpre 1 jornada de suspensão por cartão vermelho.';
+          } else if (gotYellow > 0 && totalYellows % 5 == 0) {
+            newSusp = 1;
+            suspensaoNoticia ??=
+                '${p.nome} atingiu $totalYellows amarelos e está suspenso 1 jornada.';
+          }
+
           return p.copyWith(
-            energia: p.titular ? p.energia - energyLoss : p.energia + 14,
+            energia: nextEnergy,
             moral: p.moral + (won ? 5 : (drew ? 1 : -5)),
-            jogos: p.titular ? p.jogos + 1 : p.jogos,
+            jogos: participated ? p.jogos + 1 : p.jogos,
             golos: p.golos + (isUserP ? userPlayerGoals : 0),
             assistencias: p.assistencias + (isUserP ? userPlayerAssists : 0),
-            amarelos: p.amarelos + gotYellow,
+            amarelos: totalYellows,
             vermelhos: p.vermelhos + gotRed,
             lesaoJornadas: newInjury,
+            suspensoJornadas: newSusp,
+            titular: (newInjury > 0 || newSusp > 0) ? false : p.titular,
           );
         }).toList();
 
@@ -1019,37 +1585,113 @@ class GameEngine {
       );
     }).toList();
 
-    // Finanças e relações (Bilheteira, Bar do Clube, Streaming, Agente, Negócios e Prestação Bancária)
+    // Finanças coerentes e discriminadas por modo (Treinador = Cofre do Clube; Jogador = Saldo Pessoal)
     final derby = isDerbyMatch(state, userFixture);
-    final ticketMult = state.precoBilhete == 3
-        ? 0.72
-        : (state.precoBilhete == 8 ? 1.45 : 1.0);
-    final bilheteiraBase =
-        isHome ? ((120 + (state.relacaoAdeptos * 3)) * ticketMult).round() : 0;
-    final barIncome = isHome && state.mode == GameMode.treinador
-        ? (state.nivelBar == 1 ? 0 : (state.nivelBar == 2 ? 120 : 260))
-        : 0;
-    final streamingBonus =
-        (isHome && state.efeitosAtivos.contains('streaming_local')) ? 110 : 0;
-    final bilheteira =
-        (derby ? bilheteiraBase * 2 : bilheteiraBase) + streamingBonus + barIncome;
-    final agentBonus =
-        state.mode == GameMode.jogador ? (state.nivelAgente - 1) * 40 : 0;
-    final passiveBusiness =
-        state.bensPessoais.contains('cafe_vila') ? 75 : 0;
-    final premioResultado = (won
-            ? (state.mode == GameMode.treinador ? 250 : 140)
-            : (drew ? (state.mode == GameMode.treinador ? 100 : 60) : 25)) +
-        agentBonus;
-    final patrocinioValor = state.mode == GameMode.treinador
-        ? (state.patrocinador?.valorPorJogo ?? 0)
-        : ((state.patrocinador?.valorPorJogo ?? 0) ~/ 2);
+    final detalhesFinanceiros = <String>[];
     final loanPayment = state.dividaBanco > 0
         ? state.prestacaoJornada.clamp(0, state.dividaBanco)
         : 0;
     final nextDivida = (state.dividaBanco - loanPayment).clamp(0, 99999);
-    final receitasTotais =
-        bilheteira + premioResultado + patrocinioValor + passiveBusiness - loanPayment;
+    int receitasBrutas = 0;
+
+    if (state.mode == GameMode.treinador) {
+      final ticketMult = state.precoBilhete == 3
+          ? 0.72
+          : (state.precoBilhete == 8 ? 1.45 : 1.0);
+      final bilheteiraBase = isHome
+          ? ((120 + (state.relacaoAdeptos * 3)) * ticketMult).round()
+          : 0;
+      final bilheteiraFinal = derby ? bilheteiraBase * 2 : bilheteiraBase;
+      if (bilheteiraFinal > 0) {
+        receitasBrutas += bilheteiraFinal;
+        detalhesFinanceiros.add(
+            'Bilheteira${derby ? " (Dérbi 2x)" : ""}: +€$bilheteiraFinal');
+      }
+
+      final barIncome = isHome
+          ? (state.nivelBar == 1 ? 0 : (state.nivelBar == 2 ? 120 : 260))
+          : 0;
+      if (barIncome > 0) {
+        receitasBrutas += barIncome;
+        detalhesFinanceiros.add('Bar do Clube: +€$barIncome');
+      }
+
+      final streamingBonus =
+          (isHome && state.efeitosAtivos.contains('streaming_local')) ? 110 : 0;
+      if (streamingBonus > 0) {
+        receitasBrutas += streamingBonus;
+        detalhesFinanceiros.add('Streaming Local: +€$streamingBonus');
+      }
+
+      final premioResultado = won ? 250 : (drew ? 100 : 25);
+      receitasBrutas += premioResultado;
+      detalhesFinanceiros.add('Prémio de Jogo: +€$premioResultado');
+
+      final patrocinioValor = state.patrocinador?.valorPorJogo ?? 0;
+      if (patrocinioValor > 0) {
+        receitasBrutas += patrocinioValor;
+        detalhesFinanceiros.add('Patrocinador: +€$patrocinioValor');
+      }
+    } else {
+      final salario = state.userPlayer?.salarioJogo ?? 45;
+      receitasBrutas += salario;
+      detalhesFinanceiros.add('Salário de Jogo: +€$salario');
+
+      final premioResultado = won ? 110 : (drew ? 45 : 15);
+      receitasBrutas += premioResultado;
+      detalhesFinanceiros.add('Prémio de Resultado: +€$premioResultado');
+
+      final goalAssistBonus = (userPlayerGoals * 25) + (userPlayerAssists * 15);
+      if (goalAssistBonus > 0) {
+        receitasBrutas += goalAssistBonus;
+        detalhesFinanceiros.add('Bónus Golos/Assistências: +€$goalAssistBonus');
+      }
+
+      final agentBonus = (state.nivelAgente - 1) * 40;
+      if (agentBonus > 0) {
+        receitasBrutas += agentBonus;
+        detalhesFinanceiros.add('Bónus Agente Desportivo: +€$agentBonus');
+      }
+
+      final patrocinioValor = (state.patrocinador?.valorPorJogo ?? 0) ~/ 2;
+      if (patrocinioValor > 0) {
+        receitasBrutas += patrocinioValor;
+        detalhesFinanceiros.add('Patrocínio Pessoal: +€$patrocinioValor');
+      }
+
+      if (state.efeitosAtivos.contains('patrocinio_redes')) {
+        receitasBrutas += 65;
+        detalhesFinanceiros.add('Parceria Redes Sociais: +€65');
+      }
+
+      if (state.bensPessoais.contains('cafe_vila')) {
+        receitasBrutas += 75;
+        detalhesFinanceiros.add('Café da Vila (Passivo): +€75');
+      }
+
+      // Rendimento do Trabalho Semanal (Vida Dupla no Distrital)
+      final jobPay = switch (state.empregoAtual) {
+        'cafe_parttime' => 95,
+        'armazem' => 170,
+        'personal_online' => 220,
+        _ => 0,
+      };
+      if (jobPay > 0) {
+        receitasBrutas += jobPay;
+        final jobName = switch (state.empregoAtual) {
+          'armazem' => 'Turno Armazém',
+          'personal_online' => 'Treino Online',
+          _ => 'Part-Time Café',
+        };
+        detalhesFinanceiros.add('$jobName: +€$jobPay');
+      }
+    }
+
+    if (loanPayment > 0) {
+      detalhesFinanceiros.add('Prestação Bancária: -€$loanPayment');
+    }
+
+    final receitasTotais = receitasBrutas - loanPayment;
 
     final ratingBonus = ((matchRating - 6.5) * 2).round();
     final deltaDirecao = (won ? 6 : (drew ? 1 : -7)) + (ratingBonus ~/ 2);
@@ -1077,21 +1719,52 @@ class GameEngine {
             activeEffects: state.efeitosAtivos,
           ).id;
 
+    final nextForma = [
+      won ? 'V' : (drew ? 'E' : 'D'),
+      ...state.formaRecente.take(4),
+    ];
+    final jobEnergyDelta = state.mode == GameMode.jogador
+        ? switch (state.empregoAtual) {
+            'sem_emprego' => 8,
+            'cafe_parttime' => -6,
+            'armazem' => -13,
+            'personal_online' => -4,
+            _ => 0,
+          }
+        : 0;
+    final hasPulmao = state.habilidadesJogador.contains('pulmao_aco');
+    final baseEnergyCost = state.efeitosAtivos.contains('staff_fisico')
+        ? (hasPulmao ? 5 : 9)
+        : (hasPulmao ? 7 : 12);
+
     var provisionalState = state.copyWith(
       jornadaAtual: nextJornada,
       dinheiro: state.dinheiro + receitasTotais,
       dividaBanco: nextDivida,
       prestacaoJornada: nextDivida == 0 ? 0 : state.prestacaoJornada,
       premioJogoAtivo: false,
+      formaRecente: nextForma,
+      carreiraJogos: state.carreiraJogos + 1,
+      carreiraVitorias: state.carreiraVitorias + (won ? 1 : 0),
+      carreiraEmpates: state.carreiraEmpates + (drew ? 1 : 0),
+      carreiraDerrotas: state.carreiraDerrotas + (!won && !drew ? 1 : 0),
+      carreiraGolosJogador: state.carreiraGolosJogador + userPlayerGoals,
+      carreiraAssistenciasJogador:
+          state.carreiraAssistenciasJogador + userPlayerAssists,
       relacaoDirecao: state.relacaoDirecao + deltaDirecao,
       relacaoBalneario: state.relacaoBalneario + deltaBalneario,
       relacaoAdeptos: state.relacaoAdeptos + deltaAdeptos,
+      relacaoVidaPessoal: state.mode == GameMode.jogador
+          ? state.relacaoVidaPessoal - 3 + (won ? 2 : 0)
+          : state.relacaoVidaPessoal,
       reputacao: state.reputacao + (won ? 3 : (drew ? 0 : -2)),
-      energiaPessoal: state.energiaPessoal -
-          (state.efeitosAtivos.contains('staff_fisico') ? 9 : 12),
+      energiaPessoal:
+          state.energiaPessoal - baseEnergyCost + jobEnergyDelta,
       moralGeral: state.moralGeral + (won ? 6 : (drew ? 1 : -6)),
       treinoFeitoEstaSemana: false,
       dilemaResolvidoEstaSemana: false,
+      espiouEstaSemana: false,
+      clearRelatorioAdversario: true,
       dilemaAtualId: nextDilemmaId,
       clearEventoAgendado: triggerScheduled,
       bonusProximoJogo: 0,
@@ -1156,33 +1829,77 @@ class GameEngine {
       nextCup = nextCup.copyWith(eliminatoriaPendente: true);
     }
 
-    // Gerar propostas de transferência para o Modo Jogador quando está em boa forma
+    // Gerar propostas de transferência para o Modo Jogador (Agente Desportivo melhora ofertas!)
     var nextOffers = provisionalState.propostasTransferencia;
     if (state.mode == GameMode.jogador &&
         !seasonFinished &&
-        (nextJornada % 5 == 0 || matchRating >= 8.2)) {
+        (nextJornada % (state.nivelAgente >= 2 ? 4 : 5) == 0 ||
+            matchRating >= 8.0)) {
       final others = provisionalState.equipas
           .where((t) => t.id != state.userTeamId)
           .toList()
         ..shuffle(_rng);
       if (others.isNotEmpty) {
         final buyer = others.first;
+        final agentMult = 1.0 + (state.nivelAgente - 1) * 0.25;
         nextOffers = [
           PlayerTransferOffer(
             toTeamId: buyer.id,
             toTeamName: buyer.nome,
             divisaoNome: state.divisao,
-            premioAssinatura: 250 + _rng.nextInt(350),
-            salarioPorJogo: 60 + _rng.nextInt(45),
+            premioAssinatura:
+                ((260 + _rng.nextInt(320)) * agentMult).round(),
+            salarioPorJogo: ((65 + _rng.nextInt(40)) * agentMult).round(),
           ),
         ];
       }
     }
 
-    // Prémios de fim de época e Sala de Troféus
+    // Gerar convites de outros clubes para o Treinador quando a Reputação cresce!
+    var nextManagerOffers = provisionalState.propostasTreinador;
+    if (state.mode == GameMode.treinador &&
+        !seasonFinished &&
+        provisionalState.reputacao >= 40 &&
+        (nextJornada % 6 == 0 || (won && provisionalState.reputacao >= 60))) {
+      final af = PortugalAfsData.findAssociation(state.associacaoId);
+      final currentDivIdx =
+          af.divisoes.indexWhere((d) => d.id == state.divisaoId);
+      final targetDivIdx = (provisionalState.reputacao >= 58 && currentDivIdx > 0)
+          ? currentDivIdx - 1
+          : (currentDivIdx >= 0 ? currentDivIdx : 0);
+      final targetDiv = af.divisoes[targetDivIdx];
+      final targetSeries = targetDiv.series.first;
+      final candidates = targetSeries.clubes
+          .where((c) => c.id != state.userTeamId)
+          .toList()
+        ..shuffle(_rng);
+      if (candidates.isNotEmpty) {
+        final club = candidates.first;
+        nextManagerOffers = [
+          ManagerJobOffer(
+            toTeamId: club.id,
+            toTeamName: club.nome,
+            divisaoId: targetDiv.id,
+            divisaoNome: targetDiv.nome,
+            serieId: targetSeries.id,
+            serieNome: targetSeries.nome,
+            orcamentoInicial: 1800 + (provisionalState.reputacao * 20),
+          ),
+        ];
+      }
+    }
+
+    // Prémios de fim de época, Sala de Troféus e Arquivo de Épocas
     var nextTrofeus = List<TrophyRecord>.from(provisionalState.trofeus);
+    var nextSeasonHistory =
+        List<SeasonHistoryRecord>.from(provisionalState.historicoEpocas);
     if (seasonFinished) {
-      if (provisionalState.posicaoAtual == 1) {
+      final finalPos = provisionalState.posicaoAtual;
+      final finalTeam = provisionalState.userTeam;
+      final finalUserP = provisionalState.userPlayer;
+      String desfecho;
+      if (finalPos == 1) {
+        desfecho = 'Campeão';
         nextTrofeus.insert(
           0,
           TrophyRecord(
@@ -1191,7 +1908,8 @@ class GameEngine {
             detalhe: '${state.userTeam.nome} (${state.associacaoNome})',
           ),
         );
-      } else if (provisionalState.posicaoAtual == 2) {
+      } else if (finalPos == 2) {
+        desfecho = 'Subida de Divisão';
         nextTrofeus.insert(
           0,
           TrophyRecord(
@@ -1200,7 +1918,34 @@ class GameEngine {
             detalhe: '2.º lugar na ${state.divisao} (${state.associacaoNome})',
           ),
         );
+      } else if (finalPos >= provisionalState.equipas.length - 1) {
+        desfecho = 'Descida';
+      } else {
+        desfecho = 'Manutenção';
       }
+
+      nextSeasonHistory.insert(
+        0,
+        SeasonHistoryRecord(
+          epoca: state.epoca,
+          clubeNome: finalTeam.nome,
+          associacaoNome: state.associacaoNome,
+          divisao: state.divisao,
+          posicaoFinal: finalPos,
+          totalEquipas: provisionalState.equipas.length,
+          pontos: finalTeam.pontos,
+          vitorias: finalTeam.vitorias,
+          empates: finalTeam.empates,
+          derrotas: finalTeam.derrotas,
+          golosMarcados: finalTeam.golosMarcados,
+          golosSofridos: finalTeam.golosSofridos,
+          desfecho: desfecho,
+          golosJogador: finalUserP?.golos ?? 0,
+          assistenciasJogador: finalUserP?.assistencias ?? 0,
+          jogosJogador: finalUserP?.jogos ?? 0,
+          reputacaoFinal: provisionalState.reputacao,
+        ),
+      );
 
       // Verificar Bota de Ouro
       Player? topScorer;
@@ -1227,11 +1972,17 @@ class GameEngine {
       }
     }
 
+    final cashFmt = receitasTotais >= 0
+        ? '+€$receitasTotais'
+        : '-€${receitasTotais.abs()}';
+
     provisionalState = provisionalState.copyWith(
       despedido: despedido,
       tacaDistrital: nextCup,
       trofeus: nextTrofeus,
+      historicoEpocas: nextSeasonHistory,
       propostasTransferencia: nextOffers,
+      propostasTreinador: nextManagerOffers,
       manchetes: [
         'J${state.jornadaAtual}: ${state.userTeam.nome} $userGoals-$oppGoals ${oppTeam.nome}${derby ? " (Dérbi quente!)" : ""}',
         ...provisionalState.manchetes.take(7),
@@ -1240,20 +1991,21 @@ class GameEngine {
         CareerLogEntry(
           jornada: state.jornadaAtual,
           titulo: '$resultTag $userGoals-$oppGoals vs ${oppTeam.nome}',
-          detalhe:
-              'Nota ${matchRating.toStringAsFixed(1)} • +€$receitasTotais em receitas.',
+          detalhe: 'Nota ${matchRating.toStringAsFixed(1)} • Balanço $cashFmt.',
         ),
-        ...provisionalState.historico.take(24),
+        ...provisionalState.historico.take(119),
       ],
     );
 
     return MatchSummaryResult(
       nextState: provisionalState,
       receitasTotais: receitasTotais,
+      detalhesFinanceiros: detalhesFinanceiros,
       deltaDirecao: deltaDirecao,
       deltaBalneario: deltaBalneario,
       deltaAdeptos: deltaAdeptos,
       lesaoNoticia: lesaoNoticia,
+      suspensaoNoticia: suspensaoNoticia,
       bonusPatrocinador: bonusPatrocinador,
     );
   }
@@ -1264,12 +2016,17 @@ class GameEngine {
     required int userGoals,
     required int oppGoals,
     required double matchRating,
+    int userPlayerGoals = 0,
+    int userPlayerAssists = 0,
   }) {
     final cup = state.tacaDistrital;
     if (cup == null) return state;
 
     final nextTrofeus = List<TrophyRecord>.from(state.trofeus);
-    int premio = won ? 350 : 80;
+    int premio = won
+        ? (state.mode == GameMode.treinador ? 350 : 180)
+        : (state.mode == GameMode.treinador ? 80 : 40);
+    int repDelta = won ? 5 : -2;
     CupRoundState updatedCup;
     String logTitle;
     String logDetail;
@@ -1283,7 +2040,8 @@ class GameEngine {
       logDetail =
           'Derrota $userGoals-$oppGoals frente a ${cup.opponentTeamName}.';
     } else if (cup.faseIndex >= 3) {
-      premio = 1100;
+      premio = state.mode == GameMode.treinador ? 1100 : 500;
+      repDelta = 12;
       updatedCup = cup.copyWith(
         eliminatoriaPendente: false,
         campeaoTaca: true,
@@ -1299,7 +2057,7 @@ class GameEngine {
       );
       logTitle = 'CAMPEÃO DA TAÇA DISTRITAL!';
       logDetail =
-          'Vitória na Final sobre ${cup.opponentTeamName}! Prémio de €1100.';
+          'Vitória na Final sobre ${cup.opponentTeamName}! Prémio de €$premio.';
     } else {
       final others =
           state.equipas.where((t) => t.id != state.userTeamId).toList()
@@ -1318,20 +2076,48 @@ class GameEngine {
           'Vitória sobre ${cup.opponentTeamName}! Próximo adversário: ${nextOpp.nome}.';
     }
 
+    final updatedTeams = (userPlayerGoals > 0 || userPlayerAssists > 0)
+        ? state.equipas.map((t) {
+            if (t.id != state.userTeamId) return t;
+            return t.copyWith(
+              plantel: t.plantel.map((p) {
+                if (p.id != state.userPlayerId) return p;
+                return p.copyWith(
+                  golos: p.golos + userPlayerGoals,
+                  assistencias: p.assistencias + userPlayerAssists,
+                  jogos: p.jogos + 1,
+                );
+              }).toList(),
+            );
+          }).toList()
+        : state.equipas;
+
     return state.copyWith(
       dinheiro: state.dinheiro + premio,
+      carreiraJogos: state.carreiraJogos + 1,
+      carreiraVitorias: state.carreiraVitorias + (won ? 1 : 0),
+      carreiraDerrotas: state.carreiraDerrotas + (won ? 0 : 1),
+      carreiraGolosJogador: state.carreiraGolosJogador + userPlayerGoals,
+      carreiraAssistenciasJogador:
+          state.carreiraAssistenciasJogador + userPlayerAssists,
       relacaoAdeptos: state.relacaoAdeptos + (won ? 8 : -4),
       relacaoDirecao: state.relacaoDirecao + (won ? 6 : -3),
+      reputacao: state.reputacao + repDelta,
       energiaPessoal: state.energiaPessoal - 10,
+      equipas: updatedTeams,
       tacaDistrital: updatedCup,
       trofeus: nextTrofeus,
+      manchetes: [
+        'Taça Distrital: $logTitle ($userGoals-$oppGoals vs ${cup.opponentTeamName}).',
+        ...state.manchetes.take(7),
+      ],
       historico: [
         CareerLogEntry(
           jornada: state.jornadaAtual,
           titulo: logTitle,
           detalhe: logDetail,
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
   }
@@ -1438,7 +2224,7 @@ class GameEngine {
           detalhe:
               'Vindo de ${listing.fromTeamName} por €${listing.preco} (OVR ${newPlayer.overall}).',
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
     return (next, '${newPlayer.nome} assinou pelo clube!');
@@ -1515,11 +2301,99 @@ class GameEngine {
           detalhe:
               'Prémio de assinatura €${offer.premioAssinatura} • €${offer.salarioPorJogo}/jogo.',
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
 
     return (next, 'Transferência concluída! Bem-vindo ao ${offer.toTeamName}!');
+  }
+
+  (CareerState, String) acceptManagerJobOffer(
+    CareerState state,
+    ManagerJobOffer offer,
+  ) {
+    final af = PortugalAfsData.findAssociation(state.associacaoId);
+    final targetDiv = PortugalAfsData.findDivision(af, offer.divisaoId);
+    final targetSeries = targetDiv.findSeries(offer.serieId);
+
+    final sameDivision =
+        offer.divisaoId == state.divisaoId && offer.serieId == state.serieId;
+    final teams = sameDivision
+        ? state.equipas
+        : DistritalData.createTeamsFromSeries(
+            targetSeries,
+            seed: DateTime.now().millisecondsSinceEpoch % 100000,
+          );
+    final fixtures = sameDivision
+        ? state.calendario
+        : _generateDoubleRoundRobin(teams.map((t) => t.id).toList());
+    final nextCupOpp = teams.firstWhere(
+      (t) => t.id != offer.toTeamId,
+      orElse: () => teams.first,
+    );
+    final newRival = teams.firstWhere(
+      (t) => t.id != offer.toTeamId,
+      orElse: () => teams.first,
+    );
+
+    final next = state.copyWith(
+      userTeamId: offer.toTeamId,
+      rivalId: newRival.id,
+      clearRelatorioAdversario: true,
+      espiouEstaSemana: false,
+      divisaoId: targetDiv.id,
+      divisao: targetDiv.nome,
+      serieId: targetSeries.id,
+      serieNome: targetSeries.nome,
+      jornadaAtual: sameDivision ? state.jornadaAtual : 1,
+      dinheiro: offer.orcamentoInicial,
+      dividaBanco: 0,
+      prestacaoJornada: 0,
+      nivelBar: 1,
+      nivelAcademia: 1,
+      nivelRelvado: 1,
+      precoBilhete: 5,
+      premioJogoAtivo: false,
+      jovemPromovidoEstaEpoca: false,
+      clearPromessaEpoca: true,
+      efeitosAtivos: const [],
+      clearEventoAgendado: true,
+      relacaoDirecao: 72,
+      relacaoBalneario: 68,
+      relacaoAdeptos: 65,
+      reputacao: state.reputacao + 5,
+      propostasTreinador: const [],
+      equipas: teams,
+      calendario: fixtures,
+      tacaDistrital: sameDivision
+          ? state.tacaDistrital
+          : CupRoundState(
+              faseIndex: 0,
+              opponentTeamId: nextCupOpp.id,
+              opponentTeamName: nextCupOpp.nome,
+              opponentStrength: nextCupOpp.forcaBase,
+              isHome: _rng.nextBool(),
+              eliminatoriaPendente: false,
+            ),
+      manchetes: [
+        'OFICIAL: ${state.managerOrPlayerName} assume o comando técnico do ${offer.toTeamName} (${targetDiv.nome})!',
+        ...state.manchetes.take(7),
+      ],
+      historico: [
+        CareerLogEntry(
+          jornada: sameDivision ? state.jornadaAtual : 1,
+          titulo: 'Novo Clube: ${offer.toTeamName}',
+          detalhe:
+              'Assinatura na ${targetDiv.nome} com orçamento de €${offer.orcamentoInicial}.',
+        ),
+        ...state.historico.take(119),
+      ],
+    );
+
+    return (
+      next,
+      'Bem-vindo ao ${offer.toTeamName} (${targetDiv.nome})! Orçamento: €${offer.orcamentoInicial}.'
+    );
   }
 
   CareerState advanceByeRound(CareerState state) {
@@ -1546,6 +2420,8 @@ class GameEngine {
                     energia: p.energia + 15,
                     lesaoJornadas:
                         p.lesaoJornadas > 0 ? p.lesaoJornadas - 1 : 0,
+                    suspensoJornadas:
+                        p.suspensoJornadas > 0 ? p.suspensoJornadas - 1 : 0,
                   ))
               .toList(),
         );
@@ -1572,12 +2448,37 @@ class GameEngine {
     }).toList();
 
     final seasonFinished = state.jornadaAtual >= state.totalJornadas;
+    final nextJornada =
+        seasonFinished ? state.jornadaAtual : state.jornadaAtual + 1;
+
+    final passiveBusiness =
+        state.bensPessoais.contains('cafe_vila') ? 75 : 0;
+    final loanPayment = state.dividaBanco > 0
+        ? state.prestacaoJornada.clamp(0, state.dividaBanco)
+        : 0;
+    final nextDivida = (state.dividaBanco - loanPayment).clamp(0, 99999);
+
+    final triggerScheduled = state.eventoAgendadoId != null &&
+        state.eventoAgendadoJornada != null &&
+        nextJornada >= state.eventoAgendadoJornada!;
+    final nextDilemmaId = triggerScheduled
+        ? state.eventoAgendadoId!
+        : _pickRandomDilemma(
+            state.mode,
+            state.dilemaAtualId,
+            activeEffects: state.efeitosAtivos,
+          ).id;
+
     return state.copyWith(
-      jornadaAtual: seasonFinished ? state.jornadaAtual : state.jornadaAtual + 1,
+      jornadaAtual: nextJornada,
+      dinheiro: state.dinheiro + passiveBusiness - loanPayment,
+      dividaBanco: nextDivida,
+      prestacaoJornada: nextDivida == 0 ? 0 : state.prestacaoJornada,
       energiaPessoal: state.energiaPessoal + 15,
       treinoFeitoEstaSemana: false,
       dilemaResolvidoEstaSemana: false,
-      dilemaAtualId: _pickRandomDilemma(state.mode, state.dilemaAtualId).id,
+      dilemaAtualId: nextDilemmaId,
+      clearEventoAgendado: triggerScheduled,
       equipas: updatedTeams,
       calendario: updatedFixtures,
       epocaTerminada: seasonFinished,
@@ -1587,7 +2488,7 @@ class GameEngine {
           titulo: 'Jornada de Folga',
           detalhe: 'A equipa descansou e recuperou +15 de energia.',
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
   }
@@ -1630,6 +2531,7 @@ class GameEngine {
               energia: 95,
               moral: 72,
               lesaoJornadas: 0,
+              suspensoJornadas: 0,
               golos: 0,
               assistencias: 0,
               jogos: 0,
@@ -1675,6 +2577,9 @@ class GameEngine {
       divisao: targetDiv.nome,
       serieId: targetSeries.id,
       serieNome: targetSeries.nome,
+      rivalId: nextCupOpp.id,
+      clearRelatorioAdversario: true,
+      espiouEstaSemana: false,
       epoca: state.epoca + 1,
       jornadaAtual: 1,
       jovemPromovidoEstaEpoca: false,
@@ -1700,6 +2605,7 @@ class GameEngine {
         eliminatoriaPendente: false,
       ),
       propostasTransferencia: const [],
+      propostasTreinador: const [],
       epocaTerminada: false,
       despedido: false,
       historico: [
@@ -1708,7 +2614,7 @@ class GameEngine {
           titulo: 'Época ${state.epoca + 1}',
           detalhe: news,
         ),
-        ...state.historico.take(24),
+        ...state.historico.take(119),
       ],
     );
   }

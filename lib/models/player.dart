@@ -13,6 +13,7 @@ class Player {
   final int energia;
   final int moral;
   final int lesaoJornadas;
+  final int suspensoJornadas;
   final int golos;
   final int assistencias;
   final int jogos;
@@ -36,6 +37,7 @@ class Player {
     this.energia = 92,
     this.moral = 70,
     this.lesaoJornadas = 0,
+    this.suspensoJornadas = 0,
     this.golos = 0,
     this.assistencias = 0,
     this.jogos = 0,
@@ -48,6 +50,8 @@ class Player {
   });
 
   bool get estaLesionado => lesaoJornadas > 0;
+  bool get estaSuspenso => suspensoJornadas > 0;
+  bool get estaIndisponivel => estaLesionado || estaSuspenso;
 
   int get overall {
     switch (posicao) {
@@ -79,6 +83,7 @@ class Player {
     int? energia,
     int? moral,
     int? lesaoJornadas,
+    int? suspensoJornadas,
     int? golos,
     int? assistencias,
     int? jogos,
@@ -102,6 +107,7 @@ class Player {
       energia: (energia ?? this.energia).clamp(0, 100),
       moral: (moral ?? this.moral).clamp(0, 100),
       lesaoJornadas: (lesaoJornadas ?? this.lesaoJornadas).clamp(0, 10),
+      suspensoJornadas: (suspensoJornadas ?? this.suspensoJornadas).clamp(0, 5),
       golos: golos ?? this.golos,
       assistencias: assistencias ?? this.assistencias,
       jogos: jogos ?? this.jogos,
@@ -127,6 +133,7 @@ class Player {
         'energia': energia,
         'moral': moral,
         'lesaoJornadas': lesaoJornadas,
+        'suspensoJornadas': suspensoJornadas,
         'golos': golos,
         'assistencias': assistencias,
         'jogos': jogos,
@@ -151,6 +158,7 @@ class Player {
         energia: json['energia'] as int? ?? 90,
         moral: json['moral'] as int? ?? 70,
         lesaoJornadas: json['lesaoJornadas'] as int? ?? 0,
+        suspensoJornadas: json['suspensoJornadas'] as int? ?? 0,
         golos: json['golos'] as int? ?? 0,
         assistencias: json['assistencias'] as int? ?? 0,
         jogos: json['jogos'] as int? ?? 0,

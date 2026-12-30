@@ -26,6 +26,7 @@ class CareerState {
   final int moralGeral;
   final Formation formacao;
   final TacticStyle tatica;
+  final Map<String, List<double>> posicoesTaticas; // playerId -> [x, y] (0..1)
   final bool treinoFeitoEstaSemana;
   final bool dilemaResolvidoEstaSemana;
   final String? dilemaAtualId;
@@ -42,6 +43,17 @@ class CareerState {
   final List<String> bensPessoais; // 'relogio', 'carro', 'apartamento', 'cafe_vila'
   final bool premioJogoAtivo; // Prémio de jogo ao plantel para a próxima jornada
   final int reputacao;
+  final List<String> formaRecente; // últimas 5: 'V', 'E', 'D'
+  final int nivelDisciplina; // 0..100 (baixo = Carismático, alto = General)
+  final int nivelLealdade; // 0..100 (baixo = Ambicioso, alto = Fiel ao Clube)
+  final int relacaoVidaPessoal; // 0..100 (Família / Vida Pessoal — Modo Jogador)
+  final String empregoAtual; // 'sem_emprego', 'cafe_parttime', 'armazem', 'personal_online'
+  final List<String> habilidadesJogador; // 'pe_canhao', 'mestre_curva', 'sangue_frio', 'pulmao_aco'
+  final String? capitaoId; // Capitão de equipa (Modo Treinador)
+  final String? rivalId; // Rival direto na série (Clássico Distrital)
+  final String? relatorioAdversario; // Relatório de espionagem da semana
+  final bool espiouEstaSemana;
+  final int ultimaReuniaoJornada;
   final String? promessaEpoca; // 'titulo', 'subida', 'manutencao'
   final List<String> efeitosAtivos; // 'streaming_local', 'caldeirao_casa', 'staff_fisico'
   final String? eventoAgendadoId;
@@ -52,9 +64,17 @@ class CareerState {
   final List<Team> equipas;
   final List<Fixture> calendario;
   final List<CareerLogEntry> historico;
+  final List<SeasonHistoryRecord> historicoEpocas;
+  final int carreiraJogos;
+  final int carreiraVitorias;
+  final int carreiraEmpates;
+  final int carreiraDerrotas;
+  final int carreiraGolosJogador;
+  final int carreiraAssistenciasJogador;
   final CupRoundState? tacaDistrital;
   final List<TrophyRecord> trofeus;
   final List<PlayerTransferOffer> propostasTransferencia;
+  final List<ManagerJobOffer> propostasTreinador;
   final bool despedido;
   final bool epocaTerminada;
 
@@ -79,6 +99,7 @@ class CareerState {
     this.moralGeral = 68,
     this.formacao = Formation.f442,
     this.tatica = TacticStyle.equilibrada,
+    this.posicoesTaticas = const {},
     this.treinoFeitoEstaSemana = false,
     this.dilemaResolvidoEstaSemana = false,
     this.dilemaAtualId,
@@ -95,6 +116,17 @@ class CareerState {
     this.bensPessoais = const [],
     this.premioJogoAtivo = false,
     this.reputacao = 25,
+    this.formaRecente = const [],
+    this.nivelDisciplina = 50,
+    this.nivelLealdade = 55,
+    this.relacaoVidaPessoal = 72,
+    this.empregoAtual = 'cafe_parttime',
+    this.habilidadesJogador = const [],
+    this.capitaoId,
+    this.rivalId,
+    this.relatorioAdversario,
+    this.espiouEstaSemana = false,
+    this.ultimaReuniaoJornada = -5,
     this.promessaEpoca,
     this.efeitosAtivos = const [],
     this.eventoAgendadoId,
@@ -105,14 +137,58 @@ class CareerState {
     required this.equipas,
     required this.calendario,
     this.historico = const [],
+    this.historicoEpocas = const [],
+    this.carreiraJogos = 0,
+    this.carreiraVitorias = 0,
+    this.carreiraEmpates = 0,
+    this.carreiraDerrotas = 0,
+    this.carreiraGolosJogador = 0,
+    this.carreiraAssistenciasJogador = 0,
     this.tacaDistrital,
     this.trofeus = const [],
     this.propostasTransferencia = const [],
+    this.propostasTreinador = const [],
     this.despedido = false,
     this.epocaTerminada = false,
   });
 
   Team get userTeam => equipas.firstWhere((t) => t.id == userTeamId);
+
+  bool get emChamas =>
+      formaRecente.length >= 3 &&
+      formaRecente.take(3).every((r) => r == 'V');
+
+  bool get emCrise =>
+      formaRecente.length >= 3 &&
+      formaRecente.take(3).every((r) => r == 'D');
+
+  String get alcunhaDistrital {
+    if (reputacao >= 80 && nivelLealdade >= 65) return 'Lenda da Vila';
+    if (reputacao >= 75) return 'Fenómeno da Distrital';
+    if (mode == GameMode.treinador) {
+      if (nivelDisciplina >= 68) return 'O General do Pelado';
+      if (nivelDisciplina <= 36) return 'Paizão do Balneário';
+      if (nivelLealdade <= 35) return 'Caçador de Projetos';
+      if (emChamas) return 'O Imparável';
+      return 'Estratega Distrital';
+    } else {
+      if (habilidadesJogador.length >= 3) return 'Mágico de Domingo';
+      if (nivelLealdade >= 72) return 'Prata da Casa';
+      if (nivelLealdade <= 35) return 'Estrela em Fuga';
+      if (emChamas) return 'Pé Quente';
+      return 'Jovem Promessa';
+    }
+  }
+
+  String get estatutoJogador {
+    final p = userPlayer;
+    if (p == null) return 'Titular';
+    final impact = p.golos + p.assistencias + (reputacao ~/ 10);
+    if (impact >= 20 || reputacao >= 75) return 'Lenda do Clube';
+    if (impact >= 11 || reputacao >= 52) return 'Estrela da Equipa';
+    if (p.jogos >= 4) return 'Titular Indiscutível';
+    return 'Promessa em Ascensão';
+  }
 
   Player? get userPlayer {
     if (userPlayerId == null) return null;
@@ -164,7 +240,10 @@ class CareerState {
     return null;
   }
 
-  Team teamById(String id) => equipas.firstWhere((t) => t.id == id);
+  Team teamById(String id) => equipas.firstWhere(
+        (t) => t.id == id,
+        orElse: () => equipas.first,
+      );
 
   CareerState copyWith({
     GameMode? mode,
@@ -187,6 +266,7 @@ class CareerState {
     int? moralGeral,
     Formation? formacao,
     TacticStyle? tatica,
+    Map<String, List<double>>? posicoesTaticas,
     bool? treinoFeitoEstaSemana,
     bool? dilemaResolvidoEstaSemana,
     String? dilemaAtualId,
@@ -204,6 +284,18 @@ class CareerState {
     List<String>? bensPessoais,
     bool? premioJogoAtivo,
     int? reputacao,
+    List<String>? formaRecente,
+    int? nivelDisciplina,
+    int? nivelLealdade,
+    int? relacaoVidaPessoal,
+    String? empregoAtual,
+    List<String>? habilidadesJogador,
+    String? capitaoId,
+    String? rivalId,
+    String? relatorioAdversario,
+    bool clearRelatorioAdversario = false,
+    bool? espiouEstaSemana,
+    int? ultimaReuniaoJornada,
     String? promessaEpoca,
     bool clearPromessaEpoca = false,
     List<String>? efeitosAtivos,
@@ -216,9 +308,17 @@ class CareerState {
     List<Team>? equipas,
     List<Fixture>? calendario,
     List<CareerLogEntry>? historico,
+    List<SeasonHistoryRecord>? historicoEpocas,
+    int? carreiraJogos,
+    int? carreiraVitorias,
+    int? carreiraEmpates,
+    int? carreiraDerrotas,
+    int? carreiraGolosJogador,
+    int? carreiraAssistenciasJogador,
     CupRoundState? tacaDistrital,
     List<TrophyRecord>? trofeus,
     List<PlayerTransferOffer>? propostasTransferencia,
+    List<ManagerJobOffer>? propostasTreinador,
     bool? despedido,
     bool? epocaTerminada,
   }) {
@@ -243,6 +343,7 @@ class CareerState {
       moralGeral: (moralGeral ?? this.moralGeral).clamp(0, 100),
       formacao: formacao ?? this.formacao,
       tatica: tatica ?? this.tatica,
+      posicoesTaticas: posicoesTaticas ?? this.posicoesTaticas,
       treinoFeitoEstaSemana:
           treinoFeitoEstaSemana ?? this.treinoFeitoEstaSemana,
       dilemaResolvidoEstaSemana:
@@ -264,6 +365,20 @@ class CareerState {
       bensPessoais: bensPessoais ?? this.bensPessoais,
       premioJogoAtivo: premioJogoAtivo ?? this.premioJogoAtivo,
       reputacao: (reputacao ?? this.reputacao).clamp(0, 100),
+      formaRecente: formaRecente ?? this.formaRecente,
+      nivelDisciplina: (nivelDisciplina ?? this.nivelDisciplina).clamp(0, 100),
+      nivelLealdade: (nivelLealdade ?? this.nivelLealdade).clamp(0, 100),
+      relacaoVidaPessoal:
+          (relacaoVidaPessoal ?? this.relacaoVidaPessoal).clamp(0, 100),
+      empregoAtual: empregoAtual ?? this.empregoAtual,
+      habilidadesJogador: habilidadesJogador ?? this.habilidadesJogador,
+      capitaoId: capitaoId ?? this.capitaoId,
+      rivalId: rivalId ?? this.rivalId,
+      relatorioAdversario: clearRelatorioAdversario
+          ? null
+          : (relatorioAdversario ?? this.relatorioAdversario),
+      espiouEstaSemana: espiouEstaSemana ?? this.espiouEstaSemana,
+      ultimaReuniaoJornada: ultimaReuniaoJornada ?? this.ultimaReuniaoJornada,
       promessaEpoca:
           clearPromessaEpoca ? null : (promessaEpoca ?? this.promessaEpoca),
       efeitosAtivos: efeitosAtivos ?? this.efeitosAtivos,
@@ -279,10 +394,19 @@ class CareerState {
       equipas: equipas ?? this.equipas,
       calendario: calendario ?? this.calendario,
       historico: historico ?? this.historico,
+      historicoEpocas: historicoEpocas ?? this.historicoEpocas,
+      carreiraJogos: carreiraJogos ?? this.carreiraJogos,
+      carreiraVitorias: carreiraVitorias ?? this.carreiraVitorias,
+      carreiraEmpates: carreiraEmpates ?? this.carreiraEmpates,
+      carreiraDerrotas: carreiraDerrotas ?? this.carreiraDerrotas,
+      carreiraGolosJogador: carreiraGolosJogador ?? this.carreiraGolosJogador,
+      carreiraAssistenciasJogador:
+          carreiraAssistenciasJogador ?? this.carreiraAssistenciasJogador,
       tacaDistrital: tacaDistrital ?? this.tacaDistrital,
       trofeus: trofeus ?? this.trofeus,
       propostasTransferencia:
           propostasTransferencia ?? this.propostasTransferencia,
+      propostasTreinador: propostasTreinador ?? this.propostasTreinador,
       despedido: despedido ?? this.despedido,
       epocaTerminada: epocaTerminada ?? this.epocaTerminada,
     );
@@ -309,6 +433,7 @@ class CareerState {
         'moralGeral': moralGeral,
         'formacao': formacao.name,
         'tatica': tatica.name,
+        'posicoesTaticas': posicoesTaticas,
         'treinoFeitoEstaSemana': treinoFeitoEstaSemana,
         'dilemaResolvidoEstaSemana': dilemaResolvidoEstaSemana,
         'dilemaAtualId': dilemaAtualId,
@@ -325,6 +450,17 @@ class CareerState {
         'bensPessoais': bensPessoais,
         'premioJogoAtivo': premioJogoAtivo,
         'reputacao': reputacao,
+        'formaRecente': formaRecente,
+        'nivelDisciplina': nivelDisciplina,
+        'nivelLealdade': nivelLealdade,
+        'relacaoVidaPessoal': relacaoVidaPessoal,
+        'empregoAtual': empregoAtual,
+        'habilidadesJogador': habilidadesJogador,
+        'capitaoId': capitaoId,
+        'rivalId': rivalId,
+        'relatorioAdversario': relatorioAdversario,
+        'espiouEstaSemana': espiouEstaSemana,
+        'ultimaReuniaoJornada': ultimaReuniaoJornada,
         'promessaEpoca': promessaEpoca,
         'efeitosAtivos': efeitosAtivos,
         'eventoAgendadoId': eventoAgendadoId,
@@ -335,10 +471,19 @@ class CareerState {
         'equipas': equipas.map((e) => e.toJson()).toList(),
         'calendario': calendario.map((f) => f.toJson()).toList(),
         'historico': historico.map((h) => h.toJson()).toList(),
+        'historicoEpocas': historicoEpocas.map((s) => s.toJson()).toList(),
+        'carreiraJogos': carreiraJogos,
+        'carreiraVitorias': carreiraVitorias,
+        'carreiraEmpates': carreiraEmpates,
+        'carreiraDerrotas': carreiraDerrotas,
+        'carreiraGolosJogador': carreiraGolosJogador,
+        'carreiraAssistenciasJogador': carreiraAssistenciasJogador,
         'tacaDistrital': tacaDistrital?.toJson(),
         'trofeus': trofeus.map((t) => t.toJson()).toList(),
         'propostasTransferencia':
             propostasTransferencia.map((p) => p.toJson()).toList(),
+        'propostasTreinador':
+            propostasTreinador.map((p) => p.toJson()).toList(),
         'despedido': despedido,
         'epocaTerminada': epocaTerminada,
       };
@@ -365,6 +510,11 @@ class CareerState {
         formacao: Formation.values.byName(json['formacao'] as String? ?? 'f442'),
         tatica: TacticStyle.values
             .byName(json['tatica'] as String? ?? 'equilibrada'),
+        posicoesTaticas: (json['posicoesTaticas'] as Map<String, dynamic>? ?? {})
+            .map((k, v) => MapEntry(
+                  k,
+                  (v as List<dynamic>).map((n) => (n as num).toDouble()).toList(),
+                )),
         treinoFeitoEstaSemana: json['treinoFeitoEstaSemana'] as bool? ?? false,
         dilemaResolvidoEstaSemana:
             json['dilemaResolvidoEstaSemana'] as bool? ?? false,
@@ -385,6 +535,22 @@ class CareerState {
             .toList(),
         premioJogoAtivo: json['premioJogoAtivo'] as bool? ?? false,
         reputacao: json['reputacao'] as int? ?? 25,
+        formaRecente: (json['formaRecente'] as List<dynamic>? ?? [])
+            .map((e) => e as String)
+            .toList(),
+        nivelDisciplina: json['nivelDisciplina'] as int? ?? 50,
+        nivelLealdade: json['nivelLealdade'] as int? ?? 55,
+        relacaoVidaPessoal: json['relacaoVidaPessoal'] as int? ?? 72,
+        empregoAtual: json['empregoAtual'] as String? ?? 'cafe_parttime',
+        habilidadesJogador:
+            (json['habilidadesJogador'] as List<dynamic>? ?? [])
+                .map((e) => e as String)
+                .toList(),
+        capitaoId: json['capitaoId'] as String?,
+        rivalId: json['rivalId'] as String?,
+        relatorioAdversario: json['relatorioAdversario'] as String?,
+        espiouEstaSemana: json['espiouEstaSemana'] as bool? ?? false,
+        ultimaReuniaoJornada: json['ultimaReuniaoJornada'] as int? ?? -5,
         promessaEpoca: json['promessaEpoca'] as String?,
         efeitosAtivos: (json['efeitosAtivos'] as List<dynamic>? ?? [])
             .map((e) => e as String)
@@ -407,6 +573,16 @@ class CareerState {
         historico: (json['historico'] as List<dynamic>? ?? [])
             .map((h) => CareerLogEntry.fromJson(h as Map<String, dynamic>))
             .toList(),
+        historicoEpocas: (json['historicoEpocas'] as List<dynamic>? ?? [])
+            .map((s) => SeasonHistoryRecord.fromJson(s as Map<String, dynamic>))
+            .toList(),
+        carreiraJogos: json['carreiraJogos'] as int? ?? 0,
+        carreiraVitorias: json['carreiraVitorias'] as int? ?? 0,
+        carreiraEmpates: json['carreiraEmpates'] as int? ?? 0,
+        carreiraDerrotas: json['carreiraDerrotas'] as int? ?? 0,
+        carreiraGolosJogador: json['carreiraGolosJogador'] as int? ?? 0,
+        carreiraAssistenciasJogador:
+            json['carreiraAssistenciasJogador'] as int? ?? 0,
         tacaDistrital: json['tacaDistrital'] != null
             ? CupRoundState.fromJson(
                 json['tacaDistrital'] as Map<String, dynamic>)
@@ -418,6 +594,10 @@ class CareerState {
             (json['propostasTransferencia'] as List<dynamic>? ?? [])
                 .map((p) =>
                     PlayerTransferOffer.fromJson(p as Map<String, dynamic>))
+                .toList(),
+        propostasTreinador:
+            (json['propostasTreinador'] as List<dynamic>? ?? [])
+                .map((p) => ManagerJobOffer.fromJson(p as Map<String, dynamic>))
                 .toList(),
         despedido: json['despedido'] as bool? ?? false,
         epocaTerminada: json['epocaTerminada'] as bool? ?? false,

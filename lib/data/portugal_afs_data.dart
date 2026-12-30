@@ -4,6 +4,7 @@ import '../models/football_association.dart';
 
 class PortugalAfsData {
   static List<FootballAssociation> _associacoes = const [];
+  static Map<String, FootballAssociation> _byId = const {};
   static bool _loaded = false;
 
   static List<FootballAssociation> get associacoes => _associacoes;
@@ -77,14 +78,12 @@ class PortugalAfsData {
       );
     }).where((a) => a.divisoes.isNotEmpty).toList();
 
+    _byId = {for (final a in _associacoes) a.id: a};
     _loaded = true;
   }
 
   static FootballAssociation findAssociation(String id) {
-    for (final a in _associacoes) {
-      if (a.id == id) return a;
-    }
-    return _associacoes.first;
+    return _byId[id] ?? _associacoes.first;
   }
 
   static DivisionTemplate findDivision(FootballAssociation af, String divisionId) {

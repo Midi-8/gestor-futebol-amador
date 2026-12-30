@@ -42,15 +42,18 @@ class Team {
   int get forcaEfetiva {
     if (plantel.isEmpty) return forcaBase;
     final titularesDisponiveis =
-        plantel.where((p) => p.titular && !p.estaLesionado).toList();
-    if (titularesDisponiveis.isEmpty) return forcaBase - 8;
+        plantel.where((p) => p.titular && !p.estaIndisponivel).toList();
+    if (titularesDisponiveis.isEmpty) return (forcaBase - 12).clamp(35, 95);
     final avgOvr = titularesDisponiveis.fold<int>(0, (s, p) => s + p.overall) /
         titularesDisponiveis.length;
     final avgEnergia =
         titularesDisponiveis.fold<int>(0, (s, p) => s + p.energia) /
             titularesDisponiveis.length;
     final energiaFactor = ((avgEnergia - 70) * 0.15).round();
-    return (avgOvr.round() + energiaFactor).clamp(35, 95);
+    final faltaJogadoresPenalty =
+        (11 - titularesDisponiveis.length).clamp(0, 11) * 4;
+    return (avgOvr.round() + energiaFactor - faltaJogadoresPenalty)
+        .clamp(35, 95);
   }
 
   Team copyWith({

@@ -1,11 +1,11 @@
 {
-    "name": "gestor_futebol",
-    "short_name": "gestor_futebol",
+    "name": "Distrital FC",
+    "short_name": "Distrital FC",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F8FAFC",
+    "theme_color": "#15803D",
+    "description": "Distrital FC — Mini FM & Estilo NSS no Futebol Distrital Português.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

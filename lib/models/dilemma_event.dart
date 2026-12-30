@@ -12,7 +12,11 @@ class DilemmaOption {
   final double riscoLesao;
   final int bonusProximoJogo;
   final int deltaReputacao;
-  final String? ativarEfeito; // ex: 'streaming_local', 'caldeirao_casa', 'staff_fisico'
+  final int deltaVidaPessoal;
+  final int deltaDisciplina;
+  final int deltaLealdade;
+  final String? ativarEfeito; // ex: 'streaming_local', 'caldeirao_casa', 'staff_fisico', 'adjunto_veterano'
+  final String? desbloquearHabilidade; // ex: 'pe_canhao', 'mestre_curva', 'sangue_frio', 'pulmao_aco'
   final String? agendarEventoId; // dilema de consequência daqui a 2-3 jornadas
   final int agendarEmJornadas;
 
@@ -28,7 +32,11 @@ class DilemmaOption {
     this.riscoLesao = 0,
     this.bonusProximoJogo = 0,
     this.deltaReputacao = 0,
+    this.deltaVidaPessoal = 0,
+    this.deltaDisciplina = 0,
+    this.deltaLealdade = 0,
     this.ativarEfeito,
+    this.desbloquearHabilidade,
     this.agendarEventoId,
     this.agendarEmJornadas = 2,
   });

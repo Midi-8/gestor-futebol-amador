@@ -34,6 +34,12 @@ migrate_working_dir/
 /coverage/
 /flutter/
 
+# Secrets & environment files
+.env
+.env.*
+*.pem
+*.key
+
 # Symbolication related
 app.*.symbols
 

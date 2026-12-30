@@ -5,6 +5,7 @@ import 'package:gestor_futebol/data/portugal_afs_data.dart';
 import 'package:gestor_futebol/main.dart';
 import 'package:gestor_futebol/models/game_mode.dart';
 import 'package:gestor_futebol/services/game_engine.dart';
+import 'package:gestor_futebol/services/save_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -17,6 +18,7 @@ void main() {
   });
 
   setUp(() {
+    SaveService.resetCacheForTests();
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -173,5 +175,166 @@ void main() {
       afterBonus.copyWith(dinheiro: 3000),
     );
     expect(afterRepay.dividaBanco, 0);
+
+    // Dilemma balance protection: voluntary paid choice blocked if broke
+    final (brokeAttempt, msg) = engine.applyDilemmaOption(
+      afterRepay.copyWith(dinheiro: 10, dilemaResolvidoEstaSemana: false),
+      stream,
+      stream.opcoes.first,
+    );
+    expect(brokeAttempt.dilemaResolvidoEstaSemana, isFalse);
+    expect(msg.contains('Saldo insuficiente'), isTrue);
+
+    // Auto-11, free custom positioning, player swapping & Sell Player
+    final (autoPicked, _) = engine.autoPickBestEleven(
+      afterRepay.copyWith(formacao: Formation.f4231),
+    );
+    expect(autoPicked.userTeam.plantel.where((p) => p.titular).length, 11);
+    final starterOne =
+        autoPicked.userTeam.plantel.firstWhere((p) => p.titular);
+    final movedState =
+        engine.updatePlayerPitchPosition(autoPicked, starterOne.id, 0.25, 0.30);
+    expect(movedState.posicoesTaticas[starterOne.id], [0.25, 0.30]);
+    final benchPlayer =
+        movedState.userTeam.plantel.firstWhere((p) => !p.titular);
+    final (swappedState, _) =
+        engine.swapPlayersInSquad(movedState, starterOne.id, benchPlayer.id);
+    expect(swappedState.posicoesTaticas[benchPlayer.id], [0.25, 0.30]);
+    expect(
+      swappedState.userTeam.plantel
+          .firstWhere((p) => p.id == benchPlayer.id)
+          .titular,
+      isTrue,
+    );
+    final (afterSale, _) = engine.sellPlayer(autoPicked, benchPlayer.id);
+    expect(afterSale.dinheiro, greaterThan(autoPicked.dinheiro));
+    expect(
+      afterSale.userTeam.plantel.any((p) => p.id == benchPlayer.id),
+      isFalse,
+    );
+
+    // Red card suspension + Mode-coherent Player finances
+    final playerCareer = engine.createNewCareer(
+      mode: GameMode.jogador,
+      name: 'Craque Teste',
+      associacaoId: afPorto.id,
+      divisaoId: ligaPro.id,
+      serieId: ligaPro.series.first.id,
+      selectedTeamId: 'af_porto_padroense',
+      playerPosition: PlayerPosition.ava,
+    );
+    final fx = playerCareer.proximoJogoUsuario!;
+    final firstStarter =
+        playerCareer.userTeam.plantel.firstWhere((p) => p.titular);
+    final summary = engine.finalizeRound(
+      state: playerCareer,
+      userFixture: fx,
+      homeGoals: 2,
+      awayGoals: 1,
+      userPlayerGoals: 1,
+      userPlayerAssists: 1,
+      matchRating: 8.4,
+      redCardPlayerIds: {firstStarter.id},
+    );
+    // Player mode should NOT receive stadium ticket receipts
+    expect(
+      summary.detalhesFinanceiros.any((l) => l.startsWith('Bilheteira')),
+      isFalse,
+    );
+    expect(
+      summary.detalhesFinanceiros.any((l) => l.startsWith('Salário de Jogo')),
+      isTrue,
+    );
+    final suspendedPlayer = summary.nextState.userTeam.plantel
+        .firstWhere((p) => p.id == firstStarter.id);
+    expect(suspendedPlayer.estaSuspenso, isTrue);
+    expect(suspendedPlayer.titular, isFalse);
+
+    // Manager scouting, team meeting, captain & Player routine/skills
+    final (scouted, _) = engine.scoutNextOpponent(afterSale);
+    expect(scouted.espiouEstaSemana, isTrue);
+    expect(scouted.relatorioAdversario, isNotNull);
+
+    final (afterMeeting, _) = engine.holdTeamMeeting(scouted, 'unir');
+    expect(afterMeeting.relacaoBalneario, greaterThan(scouted.relacaoBalneario));
+
+    final (afterJob, _) = engine.setPlayerJob(playerCareer, 'armazem');
+    expect(afterJob.empregoAtual, 'armazem');
+
+    final (afterSkill, _) = engine.unlockPlayerSkill(
+      afterJob.copyWith(dinheiro: 600),
+      'sangue_frio',
+    );
+    expect(afterSkill.habilidadesJogador.contains('sangue_frio'), isTrue);
+    expect(afterSkill.alcunhaDistrital.isNotEmpty, isTrue);
+  });
+
+  test('SaveService verifies checksum, recovers from backup, and engine sanitizes inputs',
+      () async {
+    final engine = GameEngine();
+    final afPorto = PortugalAfsData.findAssociation('af_porto');
+    final ligaPro = PortugalAfsData.findDivision(afPorto, 'af_porto_ligapro');
+    final career = engine.createNewCareer(
+      mode: GameMode.treinador,
+      name: '  <Mister>   SuperLongNameExceedingTwentyEightChars  ',
+      associacaoId: afPorto.id,
+      divisaoId: ligaPro.id,
+      serieId: ligaPro.series.first.id,
+      selectedTeamId: 'af_porto_padroense',
+    );
+    expect(career.managerOrPlayerName.contains('<'), isFalse);
+    expect(career.managerOrPlayerName.length <= 28, isTrue);
+
+    final save = SaveService();
+    await save.saveCareer(career);
+    await save.saveCareer(career.copyWith(dinheiro: 9999));
+
+    final loaded = await save.loadCareer();
+    expect(loaded, isNotNull);
+    expect(loaded!.dinheiro, 9999);
+
+    // Corrupt primary save -> must automatically recover previous valid backup!
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('distrital_fc_career_v1', '{"v":2,"h":"deadbeef","d":"{}"}');
+    final recovered = await save.loadCareer();
+    expect(recovered, isNotNull);
+    expect(recovered!.dinheiro, career.dinheiro);
+
+    // Multi-slot isolation (Slot 1 vs Slot 2) & Export/Import portability
+    await save.saveCareer(career.copyWith(dinheiro: 4444), slot: 1);
+    final slots = await save.loadAllSlots();
+    expect(slots.length, 3);
+    expect(slots[0]!.dinheiro, career.dinheiro);
+    expect(slots[1]!.dinheiro, 4444);
+    expect(slots[2], isNull);
+
+    final code = save.exportCareerCode(slots[1]!);
+    expect(code.startsWith('DFC2:'), isTrue);
+    final imported = save.importCareerCode(code);
+    expect(imported, isNotNull);
+    expect(imported!.dinheiro, 4444);
+    expect(save.importCareerCode('${code}TAMPERED'), isNull);
+
+    // End-of-season archive & lifetime career totals
+    final lastRound = career.copyWith(jornadaAtual: career.totalJornadas);
+    final lastFx = lastRound.calendario.firstWhere(
+      (f) =>
+          f.jornada == lastRound.jornadaAtual &&
+          (f.homeTeamId == lastRound.userTeamId ||
+              f.awayTeamId == lastRound.userTeamId),
+    );
+    final endSummary = engine.finalizeRound(
+      state: lastRound,
+      userFixture: lastFx,
+      homeGoals: 3,
+      awayGoals: 0,
+      userPlayerGoals: 2,
+      userPlayerAssists: 1,
+      matchRating: 8.8,
+    );
+    expect(endSummary.nextState.epocaTerminada, isTrue);
+    expect(endSummary.nextState.historicoEpocas.length, 1);
+    expect(endSummary.nextState.carreiraJogos, 1);
+    expect(endSummary.nextState.carreiraGolosJogador, 2);
   });
 }

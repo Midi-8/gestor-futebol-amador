@@ -10,6 +10,7 @@ class MarketScreen extends StatelessWidget {
   final ValueChanged<MarketListing> onSignPlayer;
   final ValueChanged<String> onRenewContract;
   final ValueChanged<PlayerTransferOffer> onAcceptOffer;
+  final ValueChanged<ManagerJobOffer> onAcceptManagerOffer;
 
   const MarketScreen({
     super.key,
@@ -18,6 +19,7 @@ class MarketScreen extends StatelessWidget {
     required this.onSignPlayer,
     required this.onRenewContract,
     required this.onAcceptOffer,
+    required this.onAcceptManagerOffer,
   });
 
   @override
@@ -180,6 +182,61 @@ class MarketScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
+        if (state.propostasTreinador.isNotEmpty) ...[
+          const Text(
+            'Convites de Outros Clubes (Carreira)',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...state.propostasTreinador.map((o) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.greenTint,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.green, width: 1.3),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    o.toTeamName,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${o.divisaoNome} • Orçamento inicial €${o.orcamentoInicial}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => onAcceptManagerOffer(o),
+                      child: const Text(
+                        'ASSUMIR COMANDO TÉCNICO',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+          const SizedBox(height: 8),
+        ],
         const Text(
           'Jogadores Livres',
           style: TextStyle(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/career_state.dart';
 import '../models/cup_and_transfers.dart';
 import '../models/dilemma_event.dart';
@@ -17,8 +18,13 @@ import 'squad_screen.dart';
 
 class GameShellScreen extends StatefulWidget {
   final CareerState initialState;
+  final int slotIndex;
 
-  const GameShellScreen({super.key, required this.initialState});
+  const GameShellScreen({
+    super.key,
+    required this.initialState,
+    this.slotIndex = 0,
+  });
 
   @override
   State<GameShellScreen> createState() => _GameShellScreenState();
@@ -31,6 +37,20 @@ class _GameShellScreenState extends State<GameShellScreen> {
   late CareerState _state;
   int _tabIndex = 0;
 
+  // Memoização da lista de mercado (evita recalcular em cada rebuild/toque)
+  String _marketCacheKey = '';
+  List<MarketListing> _cachedMarketListings = const [];
+
+  List<MarketListing> get _marketListings {
+    final key =
+        '${_state.epoca}_${_state.jornadaAtual}_${_state.userTeamId}_${_state.userTeam.plantel.length}';
+    if (_marketCacheKey != key) {
+      _marketCacheKey = key;
+      _cachedMarketListings = _engine.generateMarketListings(_state);
+    }
+    return _cachedMarketListings;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -39,7 +59,7 @@ class _GameShellScreenState extends State<GameShellScreen> {
 
   Future<void> _updateState(CareerState next, {String? snackMessage}) async {
     setState(() => _state = next);
-    await _saveService.saveCareer(next);
+    await _saveService.saveCareer(next, slot: widget.slotIndex);
     if (snackMessage != null && mounted) {
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -64,7 +84,7 @@ class _GameShellScreenState extends State<GameShellScreen> {
             FilledButton(
               onPressed: () async {
                 final navigator = Navigator.of(context);
-                await _saveService.deleteCareer();
+                await _saveService.deleteCareer(slot: widget.slotIndex);
                 if (!ctx.mounted) return;
                 Navigator.of(ctx).pop();
                 navigator.pop();
@@ -75,6 +95,22 @@ class _GameShellScreenState extends State<GameShellScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _handleExportSave() async {
+    final code = _saveService.exportCareerCode(_state);
+    await Clipboard.setData(ClipboardData(text: code));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Código de backup (DFC2) copiado! Guarda-o nas Notas ou cola noutro dispositivo para importar.',
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 4),
+      ),
+    );
   }
 
   void _handleTrain(TrainingIntensity intensity) {
@@ -141,6 +177,22 @@ class _GameShellScreenState extends State<GameShellScreen> {
     _updateState(next, snackMessage: msg);
   }
 
+  void _handleAcceptManagerOffer(ManagerJobOffer offer) {
+    final (next, msg) = _engine.acceptManagerJobOffer(_state, offer);
+    _updateState(next, snackMessage: msg);
+    setState(() => _tabIndex = 0);
+  }
+
+  void _handleAutoPickBestEleven() {
+    final (next, msg) = _engine.autoPickBestEleven(_state);
+    _updateState(next, snackMessage: msg);
+  }
+
+  void _handleSellPlayer(String playerId) {
+    final (next, msg) = _engine.sellPlayer(_state, playerId);
+    _updateState(next, snackMessage: msg);
+  }
+
   void _handleNextSeason() {
     final next = _engine.startNextSeason(_state);
     _updateState(
@@ -168,68 +220,117 @@ class _GameShellScreenState extends State<GameShellScreen> {
     _updateState(_state.copyWith(planoPreJogo: plan));
   }
 
+  Widget _buildActiveTab() {
+    switch (_tabIndex) {
+      case 0:
+        return HubScreen(
+          state: _state,
+          onTrain: _handleTrain,
+          onResolveDilemma: _handleDilemma,
+          onPlayMatch: _handlePlayMatch,
+          onPlayCupMatch: _handlePlayCupMatch,
+          onAdvanceBye: () => _updateState(
+            _engine.advanceByeRound(_state),
+            snackMessage: 'Jornada de folga concluída! +15 energia recuperada.',
+          ),
+          onNextSeason: _handleNextSeason,
+          onSetPromise: _handleSetPromise,
+          onChangePreMatchPlan: _handleChangePreMatchPlan,
+          onAutoPickBestEleven: _handleAutoPickBestEleven,
+          onOpenMarket: () => setState(() => _tabIndex = 2),
+          onScoutOpponent: () {
+            final (next, msg) = _engine.scoutNextOpponent(_state);
+            _updateState(next, snackMessage: msg);
+          },
+          onHoldTeamMeeting: (tone) {
+            final (next, msg) = _engine.holdTeamMeeting(_state, tone);
+            _updateState(next, snackMessage: msg);
+          },
+          onSetPlayerJob: (jobKey) {
+            final (next, msg) = _engine.setPlayerJob(_state, jobKey);
+            _updateState(next, snackMessage: msg);
+          },
+        );
+      case 1:
+        return SquadScreen(
+          state: _state,
+          onChangeFormation: (f) => _updateState(
+            _state.copyWith(formacao: f, posicoesTaticas: const {}),
+          ),
+          onChangeTactic: (t) => _updateState(_state.copyWith(tatica: t)),
+          onToggleStarter: (id) {
+            final (next, msg) = _engine.toggleStarter(_state, id);
+            _updateState(next, snackMessage: msg);
+          },
+          onMovePlayer: (id, x, y) => _updateState(
+            _engine.updatePlayerPitchPosition(_state, id, x, y),
+          ),
+          onSwapPlayers: (a, b) {
+            final (next, msg) = _engine.swapPlayersInSquad(_state, a, b);
+            _updateState(next, snackMessage: msg.isEmpty ? null : msg);
+          },
+          onResetPositions: () => _updateState(
+            _state.copyWith(posicoesTaticas: const {}),
+            snackMessage:
+                'Jogadores alinhados à formação ${_state.formacao.label}.',
+          ),
+          onAutoPickBestEleven: _handleAutoPickBestEleven,
+          onSellPlayer: _handleSellPlayer,
+          onSetCaptain: (playerId) {
+            final (next, msg) = _engine.setCaptain(_state, playerId);
+            _updateState(next, snackMessage: msg);
+          },
+          onUnlockSkill: (skillKey) {
+            final (next, msg) = _engine.unlockPlayerSkill(_state, skillKey);
+            _updateState(next, snackMessage: msg);
+          },
+          onBuyItem: _handleBuyItem,
+          onRenewContract: _handleRenewContract,
+        );
+      case 2:
+        return MarketScreen(
+          state: _state,
+          listings: _marketListings,
+          onSignPlayer: _handleSignPlayer,
+          onRenewContract: _handleRenewContract,
+          onAcceptOffer: _handleAcceptOffer,
+          onAcceptManagerOffer: _handleAcceptManagerOffer,
+        );
+      case 3:
+        return LeagueScreen(state: _state);
+      default:
+        return ClubScreen(
+          state: _state,
+          onSelectSponsor: _handleSelectSponsor,
+          onBuyItem: _handleBuyItem,
+          onPromoteYouth: () {
+            final (next, msg) = _engine.promoteYouthPlayer(_state);
+            _updateState(next, snackMessage: msg);
+          },
+          onSetTicketPrice: (price) {
+            final (next, msg) = _engine.setTicketPrice(_state, price);
+            _updateState(next, snackMessage: msg);
+          },
+          onTakeLoan: () {
+            final (next, msg) = _engine.takeBankLoan(_state);
+            _updateState(next, snackMessage: msg);
+          },
+          onRepayLoan: () {
+            final (next, msg) = _engine.repayBankLoan(_state);
+            _updateState(next, snackMessage: msg);
+          },
+          onTriggerMatchBonus: () {
+            final (next, msg) = _engine.triggerMatchBonus(_state);
+            _updateState(next, snackMessage: msg);
+          },
+          onExportSave: _handleExportSave,
+          onExitToTitle: () => Navigator.of(context).pop(),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final screens = [
-      HubScreen(
-        state: _state,
-        onTrain: _handleTrain,
-        onResolveDilemma: _handleDilemma,
-        onPlayMatch: _handlePlayMatch,
-        onPlayCupMatch: _handlePlayCupMatch,
-        onAdvanceBye: () => _updateState(
-          _engine.advanceByeRound(_state),
-          snackMessage: 'Jornada de folga concluída! +15 energia recuperada.',
-        ),
-        onNextSeason: _handleNextSeason,
-        onSetPromise: _handleSetPromise,
-        onChangePreMatchPlan: _handleChangePreMatchPlan,
-      ),
-      SquadScreen(
-        state: _state,
-        onChangeFormation: (f) => _updateState(_state.copyWith(formacao: f)),
-        onChangeTactic: (t) => _updateState(_state.copyWith(tatica: t)),
-        onToggleStarter: (id) =>
-            _updateState(_engine.toggleStarter(_state, id)),
-        onBuyItem: _handleBuyItem,
-        onRenewContract: _handleRenewContract,
-      ),
-      MarketScreen(
-        state: _state,
-        listings: _engine.generateMarketListings(_state),
-        onSignPlayer: _handleSignPlayer,
-        onRenewContract: _handleRenewContract,
-        onAcceptOffer: _handleAcceptOffer,
-      ),
-      LeagueScreen(state: _state),
-      ClubScreen(
-        state: _state,
-        onSelectSponsor: _handleSelectSponsor,
-        onBuyItem: _handleBuyItem,
-        onPromoteYouth: () {
-          final (next, msg) = _engine.promoteYouthPlayer(_state);
-          _updateState(next, snackMessage: msg);
-        },
-        onSetTicketPrice: (price) {
-          final (next, msg) = _engine.setTicketPrice(_state, price);
-          _updateState(next, snackMessage: msg);
-        },
-        onTakeLoan: () {
-          final (next, msg) = _engine.takeBankLoan(_state);
-          _updateState(next, snackMessage: msg);
-        },
-        onRepayLoan: () {
-          final (next, msg) = _engine.repayBankLoan(_state);
-          _updateState(next, snackMessage: msg);
-        },
-        onTriggerMatchBonus: () {
-          final (next, msg) = _engine.triggerMatchBonus(_state);
-          _updateState(next, snackMessage: msg);
-        },
-        onExitToTitle: () => Navigator.of(context).pop(),
-      ),
-    ];
-
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -281,7 +382,7 @@ class _GameShellScreenState extends State<GameShellScreen> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
-          child: screens[_tabIndex],
+          child: _buildActiveTab(),
         ),
       ),
       bottomNavigationBar: Container(
