@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'club_squads_data.dart';
+import 'extra_dilemmas_data.dart';
 import '../models/dilemma_event.dart';
 import '../models/football_association.dart';
 import '../models/game_mode.dart';
@@ -1942,8 +1943,13 @@ class DistritalData {
     ),
   ];
 
+  static final List<DilemmaEvent> todosDilemas = [
+    ...dilemas,
+    ...ExtraDilemmasData.dilemas,
+  ];
+
   static final Map<String, DilemmaEvent> _dilemasById = {
-    for (final d in dilemas) d.id: d,
+    for (final d in todosDilemas) d.id: d,
   };
 
   static DilemmaEvent? findDilemmaById(String? id) {

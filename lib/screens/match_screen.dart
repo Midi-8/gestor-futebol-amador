@@ -6,8 +6,11 @@ import '../models/game_mode.dart';
 import '../models/match_models.dart';
 import '../models/player.dart';
 import '../models/team.dart';
+import '../services/feedback_service.dart';
 import '../services/game_engine.dart';
 import '../theme/app_theme.dart';
+import '../widgets/newspaper_frontpage_dialog.dart';
+import '../widgets/penalty_shootout_widget.dart';
 import '../widgets/pitch_minigame.dart';
 import '../widgets/tactical_pitch_widget.dart';
 
@@ -15,14 +18,18 @@ class MatchScreen extends StatefulWidget {
   final CareerState state;
   final Fixture fixture;
   final bool isCupMatch;
+  final bool isTacaPortugal;
   final String? cupStageName;
+  final Team? overrideOpponentTeam;
 
   const MatchScreen({
     super.key,
     required this.state,
     required this.fixture,
     this.isCupMatch = false,
+    this.isTacaPortugal = false,
     this.cupStageName,
+    this.overrideOpponentTeam,
   });
 
   @override
@@ -44,10 +51,12 @@ class _MatchScreenState extends State<MatchScreen> {
   late TacticStyle _tactic;
   late Formation _formation;
   late Map<String, List<double>> _customPositions;
+  late final MatchWeather _weather;
   int _halfTimeBoost = 0;
   bool _pausedForMiniGame = false;
   bool _pausedForHalfTime = false;
   bool _pausedForCriticalDecision = false;
+  bool _inPenaltyShootout = false;
   bool _criticalDecisionDone = false;
   int _lateBoost = 0;
   bool _finished = false;
@@ -83,13 +92,27 @@ class _MatchScreenState extends State<MatchScreen> {
   CareerState? _cupFinalState;
   String? _cupHeadline;
 
-  Team get _homeTeam => widget.state.teamById(widget.fixture.homeTeamId);
-  Team get _awayTeam => widget.state.teamById(widget.fixture.awayTeamId);
+  Team get _homeTeam {
+    if (widget.overrideOpponentTeam != null &&
+        widget.fixture.homeTeamId == widget.overrideOpponentTeam!.id) {
+      return widget.overrideOpponentTeam!;
+    }
+    return widget.state.teamById(widget.fixture.homeTeamId);
+  }
+
+  Team get _awayTeam {
+    if (widget.overrideOpponentTeam != null &&
+        widget.fixture.awayTeamId == widget.overrideOpponentTeam!.id) {
+      return widget.overrideOpponentTeam!;
+    }
+    return widget.state.teamById(widget.fixture.awayTeamId);
+  }
   bool get _userIsHome => widget.fixture.homeTeamId == widget.state.userTeamId;
 
   @override
   void initState() {
     super.initState();
+    _weather = MatchWeather.values[_rng.nextInt(MatchWeather.values.length)];
     _tactic = widget.state.tatica;
     _formation = widget.state.formacao;
     _customPositions = widget.state.posicoesTaticas
@@ -126,8 +149,8 @@ class _MatchScreenState extends State<MatchScreen> {
     _logs.add(MatchEventLog(
       minuto: 0,
       texto: widget.isCupMatch
-          ? 'Apito inicial da ${widget.cupStageName ?? "Taça Distrital"}! Campo: ${_homeTeam.pitchType.label}.'
-          : 'Apito inicial em ${_homeTeam.cidade}! Campo: ${_homeTeam.pitchType.label}.',
+          ? 'Apito inicial da ${widget.cupStageName ?? "Taça Distrital"}! Campo: ${_homeTeam.pitchType.label} • Tempo: ${_weather.label} (${_weather.shortNote}).'
+          : 'Apito inicial em ${_homeTeam.cidade}! Campo: ${_homeTeam.pitchType.label} • Tempo: ${_weather.label} (${_weather.shortNote}).',
     ));
     if (_userPlayerUnavailable) {
       _logs.insert(
@@ -414,9 +437,11 @@ class _MatchScreenState extends State<MatchScreen> {
 
   void _tickMinute() {
     final plano = widget.state.planoPreJogo;
+    final declaracao = widget.state.declaracaoPreJogo;
     final fatigueStep =
         plano == 'pressao_alta' ? 3 : (plano == 'bloco_baixo' ? 1 : 2);
-    final cardProb = plano == 'jogo_duro' ? 0.038 : 0.018;
+    final cardProb = (plano == 'jogo_duro' ? 0.038 : 0.018) +
+        (declaracao == 'provocar' ? 0.008 : 0.0);
 
     setState(() {
       _minute++;
@@ -516,6 +541,14 @@ class _MatchScreenState extends State<MatchScreen> {
         (plano == 'pressao_alta' || plano == 'jogo_duro') ? 3 : 0;
     final planOppDelta =
         plano == 'bloco_baixo' ? -3 : (plano == 'pressao_alta' ? 1 : 0);
+    final oppTeamForDerby = _userIsHome ? _awayTeam : _homeTeam;
+    final isDerby = oppTeamForDerby.id == widget.state.rivalId;
+    final declUserBoost = switch (declaracao) {
+      'confiante' => _userIsHome ? 2 : 0,
+      'provocar' => isDerby ? 3 : 2,
+      _ => 0,
+    };
+    final declOppDelta = declaracao == 'blindar' ? -2 : 0;
     final (posAttDelta, posOppDelta) = _customPositionModifiers();
 
     final userStrength = widget.state.userTeam.forcaEfetiva +
@@ -528,12 +561,14 @@ class _MatchScreenState extends State<MatchScreen> {
         emChamasBoost +
         captainBoost +
         planUserBoost +
+        declUserBoost +
         posAttDelta -
         redPenalty +
         (_tactic == TacticStyle.ofensiva ? 3 : 0);
-    final oppTeam = _userIsHome ? _awayTeam : _homeTeam;
+    final oppTeam = oppTeamForDerby;
     final oppStrength = oppTeam.forcaEfetiva +
         planOppDelta +
+        declOppDelta +
         posOppDelta +
         (_tactic == TacticStyle.ofensiva
             ? 3
@@ -557,6 +592,7 @@ class _MatchScreenState extends State<MatchScreen> {
 
     final roll = _rng.nextDouble();
     if (roll < userChance) {
+      FeedbackService.goal();
       final scorer = _pickScorer();
       final assister = _pickByPos(PlayerPosition.med);
       final assistTxt = (assister != null && assister.id != scorer?.id)
@@ -622,28 +658,53 @@ class _MatchScreenState extends State<MatchScreen> {
 
   void _launchMiniGame() {
     final pos = widget.state.userPlayer?.posicao;
-    MiniGameType type;
-    final r = _rng.nextDouble();
+    final isPlayer = widget.state.mode == GameMode.jogador;
+    final List<MiniGameType> pool;
 
-    if (r < 0.11) {
-      type = MiniGameType.penalti;
-    } else if (r < 0.24) {
-      type = MiniGameType.livre;
-    } else if (r < 0.37) {
-      type = MiniGameType.canto;
-    } else if (r < 0.50) {
-      type = MiniGameType.drible;
-    } else if (r < 0.63) {
-      type = MiniGameType.umContraUm;
-    } else if (widget.state.mode == GameMode.jogador && pos == PlayerPosition.def) {
-      type = r < 0.85 ? MiniGameType.duelo : MiniGameType.passe;
-    } else if (widget.state.mode == GameMode.jogador && pos == PlayerPosition.med) {
-      type = r < 0.82 ? MiniGameType.passe : MiniGameType.remate;
+    if (isPlayer && pos == PlayerPosition.gr) {
+      pool = [
+        MiniGameType.defesaGr,
+        MiniGameType.defesaGr,
+        MiniGameType.defesaGr,
+        MiniGameType.passe,
+        MiniGameType.penalti,
+      ];
+    } else if (isPlayer && pos == PlayerPosition.def) {
+      pool = [
+        MiniGameType.duelo,
+        MiniGameType.intercecao,
+        MiniGameType.intercecao,
+        MiniGameType.cabeceamento,
+        MiniGameType.passe,
+        MiniGameType.canto,
+        MiniGameType.defesaGr,
+      ];
+    } else if (isPlayer && pos == PlayerPosition.med) {
+      pool = [
+        MiniGameType.passe,
+        MiniGameType.livre,
+        MiniGameType.canto,
+        MiniGameType.intercecao,
+        MiniGameType.volei,
+        MiniGameType.drible,
+        MiniGameType.remate,
+        MiniGameType.penalti,
+      ];
+    } else if (isPlayer && pos == PlayerPosition.ava) {
+      pool = [
+        MiniGameType.remate,
+        MiniGameType.umContraUm,
+        MiniGameType.cabeceamento,
+        MiniGameType.volei,
+        MiniGameType.drible,
+        MiniGameType.penalti,
+        MiniGameType.livre,
+      ];
     } else {
-      type = r < 0.78
-          ? MiniGameType.remate
-          : (r < 0.90 ? MiniGameType.passe : MiniGameType.duelo);
+      pool = MiniGameType.values;
     }
+
+    final type = pool[_rng.nextInt(pool.length)];
 
     final ug = _userIsHome ? _homeGoals : _awayGoals;
     final og = _userIsHome ? _awayGoals : _homeGoals;
@@ -678,6 +739,18 @@ class _MatchScreenState extends State<MatchScreen> {
       case MiniGameType.duelo:
         ctx = '${scoreNote}contra-ataque perigoso do adversário! Toca no relvado quando a barra estiver no verde!';
         break;
+      case MiniGameType.cabeceamento:
+        ctx = '${scoreNote}canto tenso ao primeiro poste! Cabeceia quando a barra passar na zona verde!';
+        break;
+      case MiniGameType.volei:
+        ctx = '${scoreNote}bola alta a cair à entrada da área! Escolhe o canto para rematar de primeira no verde!';
+        break;
+      case MiniGameType.defesaGr:
+        ctx = '${scoreNote}remate à queima-roupa do adversário! Lê a seta e mergulha para defender!';
+        break;
+      case MiniGameType.intercecao:
+        ctx = '${scoreNote}o adversário procura linha de passe! Fecha o corredor iluminado a amarelo!';
+        break;
     }
 
     setState(() {
@@ -703,6 +776,23 @@ class _MatchScreenState extends State<MatchScreen> {
         } else {
           _userPlayerGoals++;
         }
+      } else if (_activeMiniGameType == MiniGameType.defesaGr && !outcome.success) {
+        if (_userIsHome) {
+          _awayGoals++;
+          _awayShots++;
+        } else {
+          _homeGoals++;
+          _homeShots++;
+        }
+        _logs.insert(
+          0,
+          MatchEventLog(
+            minuto: _minute,
+            texto: 'GOLO adversário! Não conseguiste travar o remate à queima-roupa.',
+            isGoal: true,
+            isUserTeam: false,
+          ),
+        );
       } else if (_activeMiniGameType == MiniGameType.duelo && !outcome.success) {
         if (_rng.nextDouble() < 0.45) {
           if (_userIsHome) {
@@ -1062,63 +1152,80 @@ class _MatchScreenState extends State<MatchScreen> {
     }
   }
 
+  void _completeKnockoutResult({required bool won, String? penNote}) {
+    final nextState = widget.isTacaPortugal
+        ? _engine.finalizeTacaPortugalMatch(
+            state: widget.state.copyWith(
+              tatica: _tactic,
+              formacao: _formation,
+              posicoesTaticas: _customPositions,
+            ),
+            won: won,
+            userGoals: _userIsHome ? _homeGoals : _awayGoals,
+            oppGoals: _userIsHome ? _awayGoals : _homeGoals,
+            matchRating: _rating,
+            userPlayerGoals: _userPlayerGoals,
+            userPlayerAssists: _userPlayerAssists,
+          )
+        : _engine.finalizeCupMatch(
+            state: widget.state.copyWith(
+              tatica: _tactic,
+              formacao: _formation,
+              posicoesTaticas: _customPositions,
+            ),
+            won: won,
+            userGoals: _userIsHome ? _homeGoals : _awayGoals,
+            oppGoals: _userIsHome ? _awayGoals : _homeGoals,
+            matchRating: _rating,
+            userPlayerGoals: _userPlayerGoals,
+            userPlayerAssists: _userPlayerAssists,
+          );
+    setState(() {
+      _inPenaltyShootout = false;
+      _finished = true;
+      _cupFinalState = nextState;
+      _cupHeadline = won
+          ? (penNote ??
+              (widget.isTacaPortugal
+                  ? 'TOMBA-GIGANTES! Eliminaste um clube da 1.ª Liga na Taça de Portugal!'
+                  : 'Vitória na Taça Distrital! Avanças para a próxima fase!'))
+          : (penNote ??
+              (widget.isTacaPortugal
+                  ? 'Eliminado de cabeça erguida na Taça de Portugal!'
+                  : 'Eliminado da Taça Distrital.'));
+      _logs.insert(
+        0,
+        MatchEventLog(
+          minuto: 90,
+          texto: _cupHeadline!,
+        ),
+      );
+    });
+  }
+
   void _finishMatch() {
     _timer?.cancel();
+    FeedbackService.whistle();
 
-    if (widget.isCupMatch) {
-      // Em caso de empate na Taça Distrital, decisão por grandes penalidades
-      int h = _homeGoals;
-      int a = _awayGoals;
-      String? penNote;
-      if (h == a) {
-        final userWonPens = _rng.nextDouble() < (0.45 + (_rating - 6.0) * 0.08);
-        if (_userIsHome) {
-          if (userWonPens) {
-            h++;
-          } else {
-            a++;
-          }
-        } else {
-          if (userWonPens) {
-            a++;
-          } else {
-            h++;
-          }
-        }
-        penNote = userWonPens
-            ? 'Vitória nos penáltis após empate nos 90 minutos!'
-            : 'Eliminado nos penáltis após empate nos 90 minutos.';
+    if (widget.isCupMatch || widget.isTacaPortugal) {
+      // Em caso de empate na Taça, abrir Desempate Interativo 5 a 5!
+      if (_homeGoals == _awayGoals) {
+        setState(() {
+          _inPenaltyShootout = true;
+          _logs.insert(
+            0,
+            const MatchEventLog(
+              minuto: 90,
+              texto:
+                  'EMPATE NOS 90 MINUTOS! Tudo decidido no Desempate por Grandes Penalidades!',
+            ),
+          );
+        });
+        return;
       }
-      final userGoals = _userIsHome ? h : a;
-      final oppGoals = _userIsHome ? a : h;
-      final won = userGoals > oppGoals;
-      final nextState = _engine.finalizeCupMatch(
-        state: widget.state.copyWith(
-          tatica: _tactic,
-          formacao: _formation,
-          posicoesTaticas: _customPositions,
-        ),
-        won: won,
-        userGoals: _userIsHome ? _homeGoals : _awayGoals,
-        oppGoals: _userIsHome ? _awayGoals : _homeGoals,
-        matchRating: _rating,
-        userPlayerGoals: _userPlayerGoals,
-        userPlayerAssists: _userPlayerAssists,
-      );
-      setState(() {
-        _finished = true;
-        _cupFinalState = nextState;
-        _cupHeadline = won
-            ? (penNote ?? 'Vitória na Taça Distrital! Avanças para a próxima fase!')
-            : (penNote ?? 'Eliminado da Taça Distrital.');
-        _logs.insert(
-          0,
-          MatchEventLog(
-            minuto: 90,
-            texto: _cupHeadline!,
-          ),
-        );
-      });
+      final userGoals = _userIsHome ? _homeGoals : _awayGoals;
+      final oppGoals = _userIsHome ? _awayGoals : _homeGoals;
+      _completeKnockoutResult(won: userGoals > oppGoals);
       return;
     }
 
@@ -1282,6 +1389,43 @@ class _MatchScreenState extends State<MatchScreen> {
                                     fontWeight: FontWeight.bold,
                                     fontSize: 12,
                                   ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.background,
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      switch (_weather) {
+                                        MatchWeather.sol => Icons.wb_sunny,
+                                        MatchWeather.chuva => Icons.water_drop,
+                                        MatchWeather.vento => Icons.air,
+                                        MatchWeather.noiteFria =>
+                                          Icons.nights_stay,
+                                      },
+                                      size: 11.5,
+                                      color: AppColors.inkSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _weather.label,
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        color: AppColors.inkSecondary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -1454,6 +1598,7 @@ class _MatchScreenState extends State<MatchScreen> {
                   PitchMiniGame(
                     type: _activeMiniGameType!,
                     pitchType: _homeTeam.pitchType,
+                    weather: _weather,
                     skillLevel: skillLevel,
                     minuto: _minute,
                     contextText: _miniGameContext,
@@ -1621,8 +1766,29 @@ class _MatchScreenState extends State<MatchScreen> {
                   const SizedBox(height: 14),
                 ],
 
-                // Resumo Pós-Jogo (Taça)
-                if (_finished && widget.isCupMatch && _cupFinalState != null) ...[
+                // Desempate por Penáltis Interativo 5 a 5 (Taça)
+                if (_inPenaltyShootout) ...[
+                  PenaltyShootoutWidget(
+                    userTeamName: widget.state.userTeam.nome,
+                    oppTeamName: (_userIsHome ? _awayTeam : _homeTeam).nome,
+                    hasSangueFrio: widget.state.habilidadesJogador
+                        .contains('sangue_frio'),
+                    onComplete: (userWon, uPens, oPens) {
+                      _completeKnockoutResult(
+                        won: userWon,
+                        penNote: userWon
+                            ? 'VITÓRIA NOS PENÁLTIS ($uPens-$oPens) após empate nos 90\'!'
+                            : 'Eliminado nos penáltis ($uPens-$oPens) após empate nos 90\'.',
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                ],
+
+                // Resumo Pós-Jogo (Taça / Taça de Portugal)
+                if (_finished &&
+                    (widget.isCupMatch || widget.isTacaPortugal) &&
+                    _cupFinalState != null) ...[
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -1633,9 +1799,11 @@ class _MatchScreenState extends State<MatchScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'RESUMO DA TAÇA DISTRITAL',
-                          style: TextStyle(
+                        Text(
+                          widget.isTacaPortugal
+                              ? 'RESUMO DA TAÇA DE PORTUGAL'
+                              : 'RESUMO DA TAÇA DISTRITAL',
+                          style: const TextStyle(
                             color: AppColors.green,
                             fontWeight: FontWeight.w900,
                             fontSize: 14,
@@ -1644,7 +1812,27 @@ class _MatchScreenState extends State<MatchScreen> {
                         const SizedBox(height: 8),
                         Text(_cupHeadline ?? '',
                             style: const TextStyle(color: AppColors.ink)),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => NewspaperFrontpageDialog.show(
+                              context,
+                              editionTag: widget.isTacaPortugal
+                                  ? 'Especial Taça de Portugal'
+                                  : 'Especial Taça Distrital',
+                              headline: _cupHeadline ?? 'Noite de Taça!',
+                              subheadline:
+                                  '${_homeTeam.nome} $_homeGoals - $_awayGoals ${_awayTeam.nome} • Nota ${_rating.toStringAsFixed(1)}',
+                              scoreLine:
+                                  '${_homeTeam.sigla} $_homeGoals - $_awayGoals ${_awayTeam.sigla}',
+                              sideNotes: _cupFinalState!.manchetes,
+                            ),
+                            icon: const Icon(Icons.newspaper, size: 17),
+                            label: const Text('Ver Capa do Jornal'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton(
@@ -1668,7 +1856,10 @@ class _MatchScreenState extends State<MatchScreen> {
                 ],
 
                 // Resumo Pós-Jogo (Campeonato)
-                if (_finished && !widget.isCupMatch && _summary != null) ...[
+                if (_finished &&
+                    !widget.isCupMatch &&
+                    !widget.isTacaPortugal &&
+                    _summary != null) ...[
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -1797,7 +1988,30 @@ class _MatchScreenState extends State<MatchScreen> {
                             ],
                           ),
                         ],
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => NewspaperFrontpageDialog.show(
+                              context,
+                              editionTag:
+                                  'Jornada ${widget.fixture.jornada} • ${widget.state.divisao}',
+                              headline: _summary!.nextState.manchetes.isNotEmpty
+                                  ? _summary!.nextState.manchetes.first
+                                  : '${_homeTeam.nome} $_homeGoals-$_awayGoals ${_awayTeam.nome}',
+                              subheadline:
+                                  'Nota ${_rating.toStringAsFixed(1)} • Posição atual: ${_summary!.nextState.posicaoAtual}.º lugar',
+                              scoreLine:
+                                  '${_homeTeam.sigla} $_homeGoals - $_awayGoals ${_awayTeam.sigla}',
+                              sideNotes: _summary!.nextState.manchetes
+                                  .skip(1)
+                                  .toList(),
+                            ),
+                            icon: const Icon(Icons.newspaper, size: 17),
+                            label: const Text('Ver Capa do Jornal Distrital'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton(

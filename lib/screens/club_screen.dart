@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import '../data/achievements_data.dart';
 import '../data/distrital_data.dart';
 import '../models/career_state.dart';
 import '../models/game_mode.dart';
 import '../models/sponsor.dart';
+import '../services/game_engine.dart';
 import '../theme/app_theme.dart';
 
 class ClubScreen extends StatefulWidget {
@@ -118,6 +120,17 @@ class _ClubScreenState extends State<ClubScreen> {
                         color: AppColors.green,
                       ),
                     ),
+                    if (state.mode == GameMode.jogador) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Salário: €${state.userPlayer?.salarioJogo ?? 220}/mês • Próximo pagamento: J${((state.jornadaAtual - 1) ~/ 4 + 1) * 4}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.inkSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -142,6 +155,109 @@ class _ClubScreenState extends State<ClubScreen> {
           ),
         ),
         const SizedBox(height: 16),
+
+        // Resumo de Custos Fixos (Transparência Económica — Fase 3)
+        Builder(builder: (context) {
+          if (state.mode == GameMode.treinador) {
+            final c = GameEngine.clubFixedCostsPerRound(state);
+            return Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.receipt_long,
+                          size: 16, color: AppColors.ink),
+                      const SizedBox(width: 6),
+                      const Text(
+                        'CUSTOS FIXOS POR JORNADA',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.ink,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '-€${c.total}/jorn.',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.red,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Relvado/Campo: €${c.relvado} • Bar/Academia: €${c.estruturas} • Deslocações/Arbitragem: €${c.operacao}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          } else {
+            final e = GameEngine.playerMonthlyExpenses(state);
+            return Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.receipt_long,
+                          size: 16, color: AppColors.ink),
+                      const SizedBox(width: 6),
+                      const Text(
+                        'DESPESAS MENSAIS (A CADA 4 JORNADAS)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.ink,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '-€${e.total}/mês',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.red,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Habitação: €${e.renda} • Transporte: €${e.transporte} • Impostos/Estilo: €${e.impostos}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+        }),
 
         // Identidade & Personalidade Distrital
         Container(
@@ -674,6 +790,72 @@ class _ClubScreenState extends State<ClubScreen> {
             );
           }),
         ],
+        const SizedBox(height: 16),
+
+        // Conquistas / Medalhas (16)
+        Row(
+          children: [
+            const Text(
+              'Medalhas & Conquistas',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                color: AppColors.ink,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '${state.conquistasDesbloqueadas.length}/${AchievementsData.all.length}',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                color: AppColors.green,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: AchievementsData.all.map((a) {
+            final unlocked = state.conquistasDesbloqueadas.contains(a.id);
+            return Tooltip(
+              message: a.descricao,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: unlocked ? AppColors.greenTint : AppColors.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: unlocked ? AppColors.green : AppColors.border,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      unlocked ? Icons.military_tech : Icons.lock_outline,
+                      size: 14,
+                      color: unlocked ? AppColors.green : AppColors.inkMuted,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      a.titulo,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight:
+                            unlocked ? FontWeight.w800 : FontWeight.w500,
+                        color: unlocked ? AppColors.ink : AppColors.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        ),
         const SizedBox(height: 16),
 
         // Histórico de Decisões Filtrável (até 120 registos)

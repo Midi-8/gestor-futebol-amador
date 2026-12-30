@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/game_mode.dart';
 import '../models/match_models.dart';
+import '../services/feedback_service.dart';
 import '../theme/app_theme.dart';
 
 class MiniGameOutcome {
@@ -25,6 +26,7 @@ class MiniGameOutcome {
 class PitchMiniGame extends StatefulWidget {
   final MiniGameType type;
   final PitchType pitchType;
+  final MatchWeather weather;
   final int skillLevel; // 40..95
   final int minuto;
   final String contextText;
@@ -35,6 +37,7 @@ class PitchMiniGame extends StatefulWidget {
     super.key,
     required this.type,
     required this.pitchType,
+    this.weather = MatchWeather.sol,
     required this.skillLevel,
     required this.minuto,
     required this.contextText,
@@ -50,6 +53,10 @@ class _PitchMiniGameState extends State<PitchMiniGame>
     with TickerProviderStateMixin {
   late AnimationController _loopController;
   late AnimationController _ballController;
+  late AnimationController _shakeController;
+  double _shakeIntensity = 0.0;
+  bool _impactFlash = false;
+  int? _activePointerId;
 
   // Normalized coordinates (0..1)
   Offset _ballPos = const Offset(0.5, 0.80);
@@ -86,6 +93,10 @@ class _PitchMiniGameState extends State<PitchMiniGame>
   double _moverPhase = 0.0;
   double _timingPos = 0.0;
 
+  // Novos minijogos (defesaGr / intercecao / cabeceamento / volei)
+  late final int _gkShotLane; // 0 = Esq, 1 = Centro, 2 = Dir
+  int? _chosenLane;
+
   String? _resultBanner;
   Color _resultColor = AppColors.green;
 
@@ -94,12 +105,17 @@ class _PitchMiniGameState extends State<PitchMiniGame>
     super.initState();
     final rng = Random();
     _targetX = 0.24 + rng.nextDouble() * 0.52;
-    _windX = (widget.type == MiniGameType.penalti ||
+    _gkShotLane = rng.nextInt(3);
+    final rawWind = (widget.type == MiniGameType.penalti ||
             widget.type == MiniGameType.duelo ||
-            widget.type == MiniGameType.drible)
+            widget.type == MiniGameType.drible ||
+            widget.type == MiniGameType.defesaGr ||
+            widget.type == MiniGameType.intercecao)
         ? 0.0
-        : (rng.nextDouble() * 2 - 1) * 0.55;
-    _windKmh = (_windX.abs() * 22).round();
+        : ((rng.nextDouble() * 2 - 1) * 0.55 * widget.weather.windMultiplier)
+            .clamp(-0.92, 0.92);
+    _windX = rawWind;
+    _windKmh = (_windX.abs() * 24).round();
 
     if (widget.type == MiniGameType.penalti) {
       _ballPos = const Offset(0.5, 0.64);
@@ -161,13 +177,24 @@ class _PitchMiniGameState extends State<PitchMiniGame>
         _finalizeBallOutcome();
       }
     });
+
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    );
   }
 
   @override
   void dispose() {
     _loopController.dispose();
     _ballController.dispose();
+    _shakeController.dispose();
     super.dispose();
+  }
+
+  void _triggerShake(double intensity) {
+    _shakeIntensity = intensity;
+    _shakeController.forward(from: 0);
   }
 
   double get _keeperX {
@@ -204,7 +231,16 @@ class _PitchMiniGameState extends State<PitchMiniGame>
       widget.type == MiniGameType.passe ||
       widget.type == MiniGameType.canto;
 
+  PitchType get _effectivePitch {
+    if (widget.weather == MatchWeather.chuva &&
+        widget.pitchType == PitchType.relvaNatural) {
+      return PitchType.relvaEncharcada;
+    }
+    return widget.pitchType;
+  }
+
   (Offset, Offset) _computeTrajectoryToTarget(Offset aimNorm, {bool withJitter = false}) {
+    final pitch = _effectivePitch;
     // Em remates, se o utilizador tocar na metade superior da área, direciona suavemente até à linha de baliza
     double endX = aimNorm.dx;
     double endY = aimNorm.dy;
@@ -213,19 +249,33 @@ class _PitchMiniGameState extends State<PitchMiniGame>
       endY = 0.09;
     }
 
-    // Efeito de vento suave + ligeiro erro consoante o OVR (Pé Canhão reduz vento; Mestre da Trivela aumenta curva!)
+    // Relva encharcada / lama trava passes rasteiros (atrito reduz alcance)
+    if (widget.type == MiniGameType.passe && pitch.passFriction < 0.90) {
+      final drag = 1.0 - pitch.passFriction; // ex: 0.18
+      endX = _ballPos.dx + (endX - _ballPos.dx) * (1.0 - drag * 0.55);
+      endY = _ballPos.dy + (endY - _ballPos.dy) * (1.0 - drag * 0.55);
+    }
+
+    // Efeito de vento suave + micro-ressalto irregular no pelado + erro consoante OVR
     final hasPeCanhao = widget.playerSkills.contains('pe_canhao');
     final hasTrivela = widget.playerSkills.contains('mestre_curva');
     final windDrift = _windX * (hasPeCanhao ? 0.02 : 0.05);
     final skillError =
         withJitter ? ((85 - widget.skillLevel) / 2200).clamp(0.0, 0.022) : 0.0;
+    final terrainBounce =
+        withJitter ? pitch.bounceJitter * (hasPeCanhao ? 0.45 : 1.0) : 0.0;
+    final totalJitter = skillError + terrainBounce;
     final jitterX =
-        withJitter ? (Random().nextDouble() * 2 - 1) * skillError : 0.0;
+        withJitter ? (Random().nextDouble() * 2 - 1) * totalJitter : 0.0;
+    final jitterY =
+        withJitter && terrainBounce > 0.015
+            ? (Random().nextDouble() * 2 - 1) * (terrainBounce * 0.65)
+            : 0.0;
 
     // A curva faz a bola contornar pelo lado da curva e terminar perto do ponto apontado
     final finalEnd = Offset(
       (endX + windDrift + jitterX).clamp(0.06, 0.94),
-      endY.clamp(0.07, 0.72),
+      (endY + jitterY).clamp(0.07, 0.72),
     );
 
     final curveBend = _swerve * (hasTrivela ? 0.34 : 0.26);
@@ -247,6 +297,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
 
   void _releaseKick() {
     if (_shotTaken || _aimPoint == null || !_isDirectAimType) return;
+    FeedbackService.kick();
     final (ctrl, end) = _computeTrajectoryToTarget(_aimPoint!, withJitter: true);
     final rng = Random();
     if (widget.type == MiniGameType.penalti) {
@@ -254,15 +305,21 @@ class _PitchMiniGameState extends State<PitchMiniGame>
       _penaltyKeeperTargetX = choices[rng.nextInt(choices.length)];
     }
 
+    // Hit-stop subtil de 42ms no momento exato do impacto do remate
     setState(() {
       _shotTaken = true;
+      _impactFlash = true;
       _p0 = _ballPos;
       _p1 = ctrl;
       _p2 = end;
       _aimPoint = null;
     });
 
-    _ballController.forward(from: 0);
+    Future.delayed(const Duration(milliseconds: 42), () {
+      if (!mounted || _resolved) return;
+      setState(() => _impactFlash = false);
+      _ballController.forward(from: 0);
+    });
   }
 
   void _checkMidFlightCollision() {
@@ -497,7 +554,156 @@ class _PitchMiniGameState extends State<PitchMiniGame>
     }
   }
 
+  int get _activePassLane {
+    final s = (_moverPhase * 3).floor() % 3;
+    return s;
+  }
+
+  void _triggerHeader() {
+    if (_resolved) return;
+    _resolved = true;
+    _loopController.stop();
+    FeedbackService.kick();
+
+    final hasCabecaOuro = widget.playerSkills.contains('cabeca_ouro');
+    final greenHalf = hasCabecaOuro ? 0.22 : 0.16;
+    final dist = (_timingPos - 0.5).abs();
+    if (dist <= greenHalf) {
+      _finish(const MiniGameOutcome(
+        success: true,
+        isGoal: true,
+        headline: 'GOLO DE CABEÇA!',
+        detail: 'Salto imperial ao primeiro poste! Bola no ângulo!',
+        ratingDelta: 0.9,
+      ));
+    } else if (dist <= greenHalf + 0.14) {
+      _finish(const MiniGameOutcome(
+        success: false,
+        headline: 'À BARRA!',
+        detail: 'Excelente impulsão, mas a bola raspou na trave!',
+        ratingDelta: 0.1,
+      ));
+    } else {
+      _finish(const MiniGameOutcome(
+        success: false,
+        headline: 'POR CIMA!',
+        detail: 'Espera o cursor entrar na zona verde antes de cabecear.',
+        ratingDelta: -0.2,
+      ));
+    }
+  }
+
+  void _triggerVolley(int lane) {
+    if (_resolved) return;
+    _resolved = true;
+    _loopController.stop();
+    FeedbackService.kick();
+    setState(() => _chosenLane = lane);
+
+    final dist = (_timingPos - 0.5).abs();
+    final keeperLane = _keeperX < 0.42 ? 0 : (_keeperX > 0.58 ? 2 : 1);
+    if (dist <= 0.18 && lane != keeperLane) {
+      _finish(const MiniGameOutcome(
+        success: true,
+        isGoal: true,
+        headline: 'VOLEIO INCRÍVEL!',
+        detail: 'Remate de primeira de levantar o estádio!',
+        ratingDelta: 1.0,
+      ));
+    } else if (dist <= 0.24) {
+      _finish(const MiniGameOutcome(
+        success: false,
+        headline: 'GRANDE DEFESA!',
+        detail: 'Acertaste bem na bola, mas o guarda-redes adivinhou o canto!',
+        ratingDelta: 0.1,
+      ));
+    } else {
+      _finish(const MiniGameOutcome(
+        success: false,
+        headline: 'BOLA NA BANCADA!',
+        detail: 'Apanhaste o voleio fora de tempo. Usa a zona verde!',
+        ratingDelta: -0.2,
+      ));
+    }
+  }
+
+  void _triggerKeeperDive(int lane) {
+    if (_resolved) return;
+    _resolved = true;
+    _loopController.stop();
+    FeedbackService.kick();
+    setState(() => _chosenLane = lane);
+
+    final hasMuralha = widget.playerSkills.contains('muralha');
+    final saved = lane == _gkShotLane ||
+        (hasMuralha && (lane - _gkShotLane).abs() == 1 && Random().nextDouble() < 0.45);
+    if (saved) {
+      _finish(const MiniGameOutcome(
+        success: true,
+        headline: 'DEFESA MONSTRUOSA!',
+        detail: 'Voo espetacular a negar o golo certo ao adversário!',
+        ratingDelta: 0.8,
+      ));
+    } else {
+      _finish(const MiniGameOutcome(
+        success: false,
+        headline: 'GOLO SOFRIDO!',
+        detail: 'O avançado rematou para o lado oposto da tua queda.',
+        ratingDelta: -0.5,
+      ));
+    }
+  }
+
+  void _triggerIntercept(int lane) {
+    if (_resolved) return;
+    _resolved = true;
+    _loopController.stop();
+    FeedbackService.kick();
+    setState(() => _chosenLane = lane);
+
+    if (lane == _activePassLane) {
+      final scoresCounter = Random().nextDouble() < 0.45;
+      _finish(MiniGameOutcome(
+        success: true,
+        isAssist: true,
+        isGoal: scoresCounter,
+        headline: scoresCounter
+            ? 'CORTE E CONTRA-ATAQUE LETAL!'
+            : 'INTERCEÇÃO DE OURO!',
+        detail: scoresCounter
+            ? 'Leste a linha de passe e lançaste o contra-ataque para golo!'
+            : 'Cortaste o ataque adversário e entregaste a bola limpa!',
+        ratingDelta: scoresCounter ? 1.1 : 0.8,
+      ));
+    } else {
+      _finish(const MiniGameOutcome(
+        success: false,
+        headline: 'PASSARAM A LINHA!',
+        detail: 'Tenta fechar exatamente o corredor destacado a amarelo.',
+        ratingDelta: -0.3,
+      ));
+    }
+  }
+
   void _finish(MiniGameOutcome outcome) {
+    final upper = outcome.headline.toUpperCase();
+    final isPostHit = upper.contains('POSTE') || upper.contains('BARRA');
+    final isBigSave = upper.contains('DEFESA');
+
+    if (isPostHit) {
+      FeedbackService.postHit();
+      _triggerShake(9.0);
+    } else if (outcome.isGoal) {
+      FeedbackService.goal();
+      _triggerShake(7.0);
+    } else if (isBigSave) {
+      FeedbackService.goal();
+      _triggerShake(5.5);
+    } else if (outcome.success) {
+      FeedbackService.goal();
+    } else {
+      FeedbackService.miss();
+    }
     setState(() {
       _resultBanner = outcome.headline;
       _resultColor = outcome.success ? AppColors.green : AppColors.red;
@@ -523,6 +729,12 @@ class _PitchMiniGameState extends State<PitchMiniGame>
       activeSkillTag = 'Mestre da Trivela Ativo';
     } else if (widget.playerSkills.contains('pe_canhao') && _isShootingType) {
       activeSkillTag = 'Pé Canhão Ativo';
+    } else if (widget.playerSkills.contains('cabeca_ouro') &&
+        widget.type == MiniGameType.cabeceamento) {
+      activeSkillTag = 'Cabeça de Ouro Ativo';
+    } else if (widget.playerSkills.contains('muralha') &&
+        widget.type == MiniGameType.defesaGr) {
+      activeSkillTag = 'Muralha Ativo';
     }
 
     return Container(
@@ -570,10 +782,15 @@ class _PitchMiniGameState extends State<PitchMiniGame>
                 const SizedBox(width: 8),
               ],
               Text(
-                widget.pitchType.label,
-                style: const TextStyle(
-                  color: AppColors.inkMuted,
+                _effectivePitch.label,
+                style: TextStyle(
+                  color: _effectivePitch.isPelado || _effectivePitch.isEncharcado
+                      ? AppColors.amber
+                      : AppColors.inkMuted,
                   fontSize: 11.5,
+                  fontWeight: _effectivePitch.isPelado || _effectivePitch.isEncharcado
+                      ? FontWeight.w700
+                      : FontWeight.normal,
                 ),
               ),
             ],
@@ -613,73 +830,111 @@ class _PitchMiniGameState extends State<PitchMiniGame>
               const height = 280.0;
               final size = Size(width, height);
               return Listener(
+                behavior: HitTestBehavior.opaque,
                 onPointerDown: (e) {
+                  if (_activePointerId != null) return;
+                  _activePointerId = e.pointer;
                   if (widget.type == MiniGameType.duelo) {
                     _triggerDuel();
+                  } else if (widget.type == MiniGameType.cabeceamento) {
+                    _triggerHeader();
                   } else {
                     _updateAim(e.localPosition, size);
                   }
                 },
-                onPointerMove: (e) => _updateAim(e.localPosition, size),
-                onPointerUp: (_) => _releaseKick(),
+                onPointerMove: (e) {
+                  if (e.pointer != _activePointerId) return;
+                  _updateAim(e.localPosition, size);
+                },
+                onPointerUp: (e) {
+                  if (e.pointer != _activePointerId) return;
+                  _activePointerId = null;
+                  _releaseKick();
+                },
+                onPointerCancel: (e) {
+                  if (e.pointer == _activePointerId) _activePointerId = null;
+                },
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   // Absorve arrasto vertical para impedir o ecrã de fazer scroll no telemóvel
                   onVerticalDragStart: (_) {},
                   onVerticalDragUpdate: (_) {},
                   onVerticalDragEnd: (_) {},
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        RepaintBoundary(
-                          child: CustomPaint(
-                            size: size,
-                            painter: _PitchPainter(
-                              type: widget.type,
-                              pitchType: widget.pitchType,
-                              ballPos: _ballPos,
-                              ballScale: _ballScale,
-                              keeperX: _keeperX,
-                              keeperY: _keeperY,
-                              defenderX: _defenderX,
-                              wallCenterX: _wallCenterX,
-                              wallY: _wallY,
-                              targetPos: widget.type == MiniGameType.canto
-                                  ? Offset(_cornerTargetX, 0.28)
-                                  : Offset(_targetX, _targetY),
-                              aimPoint: _aimPoint,
-                              previewControl: preview?.$1,
-                              previewEnd: preview?.$2,
-                              isShootingType: _isShootingType,
-                            ),
-                          ),
-                        ),
-                        if (_resultBanner != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _resultColor.withValues(alpha: 0.94),
-                              borderRadius: BorderRadius.circular(12),
-                              boxShadow: const [
-                                BoxShadow(color: Colors.black38, blurRadius: 12),
-                              ],
-                            ),
-                            child: Text(
-                              _resultBanner!,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 18,
-                                letterSpacing: 0.6,
+                  child: AnimatedBuilder(
+                    animation: _shakeController,
+                    builder: (context, child) {
+                      final t = _shakeController.value;
+                      final dx = _shakeController.isAnimating
+                          ? sin(t * 5 * pi) * (1 - t) * _shakeIntensity
+                          : 0.0;
+                      final dy = _shakeController.isAnimating
+                          ? cos(t * 4 * pi) * (1 - t) * (_shakeIntensity * 0.45)
+                          : 0.0;
+                      return Transform.translate(
+                        offset: Offset(dx, dy),
+                        child: child,
+                      );
+                    },
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              size: size,
+                              painter: _PitchPainter(
+                                type: widget.type,
+                                pitchType: _effectivePitch,
+                                ballPos: _ballPos,
+                                ballScale: _ballScale,
+                                keeperX: _keeperX,
+                                keeperY: _keeperY,
+                                defenderX: _defenderX,
+                                wallCenterX: _wallCenterX,
+                                wallY: _wallY,
+                                targetPos: widget.type == MiniGameType.canto
+                                    ? Offset(_cornerTargetX, 0.28)
+                                    : Offset(_targetX, _targetY),
+                                aimPoint: _aimPoint,
+                                previewControl: preview?.$1,
+                                previewEnd: preview?.$2,
+                                isShootingType: _isShootingType,
+                                gkShotLane: _gkShotLane,
+                                activePassLane: _activePassLane,
+                                chosenLane: _chosenLane,
+                                windX: _windX,
+                                windKmh: _windKmh,
+                                impactFlash: _impactFlash,
                               ),
                             ),
                           ),
-                      ],
+                          if (_resultBanner != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _resultColor.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: const [
+                                  BoxShadow(
+                                      color: Colors.black38, blurRadius: 12),
+                                ],
+                              ),
+                              child: Text(
+                                _resultBanner!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 18,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -757,6 +1012,178 @@ class _PitchMiniGameState extends State<PitchMiniGame>
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     child: const Text('Direita',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (widget.type == MiniGameType.cabeceamento) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                height: 22,
+                width: double.infinity,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _TimingBarPainter(position: _timingPos),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _resolved ? null : _triggerHeader,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.green,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                icon: const Icon(Icons.sports_soccer),
+                label: const Text(
+                  'CABECEAR NA ZONA VERDE',
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                ),
+              ),
+            ),
+          ] else if (widget.type == MiniGameType.volei) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                height: 20,
+                width: double.infinity,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _TimingBarPainter(position: _timingPos),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Escolhe o canto quando a barra passar no verde!',
+              style: TextStyle(color: AppColors.inkSecondary, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _resolved ? null : () => _triggerVolley(0),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Canto Esq',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _resolved ? null : () => _triggerVolley(1),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Centro Forte',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _resolved ? null : () => _triggerVolley(2),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Canto Dir',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (widget.type == MiniGameType.defesaGr) ...[
+            const Text(
+              'Lê a seta do avançado adversário e mergulha para o lado certo!',
+              style: TextStyle(color: AppColors.inkSecondary, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _resolved ? null : () => _triggerKeeperDive(0),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Mergulhar Esq',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _resolved ? null : () => _triggerKeeperDive(1),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Ficar Centro',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _resolved ? null : () => _triggerKeeperDive(2),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Mergulhar Dir',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (widget.type == MiniGameType.intercecao) ...[
+            const Text(
+              'Toca no corredor iluminado a amarelo para cortar o passe!',
+              style: TextStyle(color: AppColors.inkSecondary, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _resolved ? null : () => _triggerIntercept(0),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Esq',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _resolved ? null : () => _triggerIntercept(1),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Centro',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _resolved ? null : () => _triggerIntercept(2),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: const Text('Dir',
                         style: TextStyle(fontWeight: FontWeight.w800)),
                   ),
                 ),
@@ -874,6 +1301,12 @@ class _PitchPainter extends CustomPainter {
   final Offset? previewControl;
   final Offset? previewEnd;
   final bool isShootingType;
+  final int gkShotLane;
+  final int activePassLane;
+  final int? chosenLane;
+  final double windX;
+  final int windKmh;
+  final bool impactFlash;
 
   _PitchPainter({
     required this.type,
@@ -890,22 +1323,37 @@ class _PitchPainter extends CustomPainter {
     required this.previewControl,
     required this.previewEnd,
     required this.isShootingType,
+    this.gkShotLane = 1,
+    this.activePassLane = 1,
+    this.chosenLane,
+    this.windX = 0.0,
+    this.windKmh = 0,
+    this.impactFlash = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final isPelado =
-        pitchType == PitchType.pelado || pitchType == PitchType.peladoLama;
+    final isPelado = pitchType.isPelado;
+    final isEncharcado = pitchType == PitchType.relvaEncharcada;
+    final isSintGasto = pitchType == PitchType.sinteticoGasto;
     final c1 = isPelado
         ? (pitchType == PitchType.peladoLama
             ? const Color(0xFF5C4033)
             : const Color(0xFF9C7A4C))
-        : const Color(0xFF15803D);
+        : (isEncharcado
+            ? const Color(0xFF14532D)
+            : (isSintGasto
+                ? const Color(0xFF2D7A4F)
+                : const Color(0xFF15803D)));
     final c2 = isPelado
         ? (pitchType == PitchType.peladoLama
             ? const Color(0xFF4A3328)
             : const Color(0xFF8C6B3F))
-        : const Color(0xFF166534);
+        : (isEncharcado
+            ? const Color(0xFF0F3F24)
+            : (isSintGasto
+                ? const Color(0xFF256842)
+                : const Color(0xFF166534)));
 
     const stripes = 6;
     final stripeH = size.height / stripes;
@@ -984,7 +1432,166 @@ class _PitchPainter extends CustomPainter {
     }
 
     // Guarda-redes ou jogadores
-    if (isShootingType) {
+    if (type == MiniGameType.cabeceamento) {
+      // Arco do cruzamento de canto + anel de cabeceamento na pequena área
+      final crossPath = Path()
+        ..moveTo(size.width * 0.90, size.height * 0.66)
+        ..quadraticBezierTo(
+          size.width * 0.72,
+          size.height * 0.16,
+          size.width * 0.50,
+          size.height * 0.28,
+        );
+      canvas.drawPath(
+        crossPath,
+        Paint()
+          ..color = const Color(0xFFFACC15).withValues(alpha: 0.75)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5,
+      );
+      final targetPx = Offset(size.width * 0.50, size.height * 0.28);
+      canvas.drawCircle(
+        targetPx,
+        24,
+        Paint()..color = const Color(0xFFFACC15).withValues(alpha: 0.25),
+      );
+      canvas.drawCircle(
+        targetPx,
+        18,
+        Paint()
+          ..color = const Color(0xFFFACC15)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5,
+      );
+      canvas.drawCircle(
+        Offset(size.width * 0.50, size.height * 0.29),
+        13,
+        Paint()..color = const Color(0xFF38BDF8),
+      );
+      canvas.drawCircle(
+        Offset(size.width * 0.56, size.height * 0.24),
+        12,
+        Paint()..color = const Color(0xFFEF4444),
+      );
+      canvas.drawCircle(
+        Offset(size.width * keeperX, size.height * 0.13),
+        12,
+        Paint()..color = const Color(0xFFF59E0B),
+      );
+    } else if (type == MiniGameType.volei) {
+      // Arco da bola alta a cair à entrada da área
+      final bouncePath = Path()
+        ..moveTo(size.width * 0.14, size.height * 0.44)
+        ..quadraticBezierTo(
+          size.width * 0.34,
+          size.height * 0.28,
+          size.width * 0.50,
+          size.height * 0.56,
+        );
+      canvas.drawPath(
+        bouncePath,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.7)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      canvas.drawCircle(
+        Offset(size.width * keeperX, size.height * 0.14),
+        13,
+        Paint()..color = const Color(0xFFF59E0B),
+      );
+      final laneXs = [0.33, 0.50, 0.67];
+      for (int i = 0; i < 3; i++) {
+        final selected = chosenLane == i;
+        canvas.drawCircle(
+          Offset(size.width * laneXs[i], size.height * 0.08),
+          selected ? 14 : 10,
+          Paint()
+            ..color = selected
+                ? const Color(0xFFFACC15).withValues(alpha: 0.7)
+                : Colors.white.withValues(alpha: 0.38)
+            ..style = selected ? PaintingStyle.fill : PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
+      }
+    } else if (type == MiniGameType.defesaGr) {
+      // Perspetiva de defesa: avançado remata com seta/telegrafo para um dos 3 corredores
+      final laneXs = [0.33, 0.50, 0.67];
+      final targetX = laneXs[gkShotLane];
+      final strikerPx = Offset(size.width * 0.50, size.height * 0.68);
+      final targetPx = Offset(size.width * targetX, size.height * 0.12);
+      canvas.drawLine(
+        strikerPx,
+        Offset(
+          strikerPx.dx + (targetPx.dx - strikerPx.dx) * 0.62,
+          strikerPx.dy + (targetPx.dy - strikerPx.dy) * 0.62,
+        ),
+        Paint()
+          ..color = const Color(0xFFFACC15).withValues(alpha: 0.85)
+          ..strokeWidth = 3.2,
+      );
+      canvas.drawCircle(
+        Offset(
+          strikerPx.dx + (targetPx.dx - strikerPx.dx) * 0.62,
+          strikerPx.dy + (targetPx.dy - strikerPx.dy) * 0.62,
+        ),
+        6,
+        Paint()..color = const Color(0xFFFACC15),
+      );
+      canvas.drawCircle(strikerPx, 14, Paint()..color = const Color(0xFFEF4444));
+      final keeperDrawX = chosenLane != null ? laneXs[chosenLane!] : 0.50;
+      canvas.drawCircle(
+        Offset(size.width * keeperDrawX, size.height * 0.14),
+        14,
+        Paint()..color = const Color(0xFF38BDF8),
+      );
+      canvas.drawCircle(
+        Offset(size.width * keeperDrawX, size.height * 0.14),
+        14,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    } else if (type == MiniGameType.intercecao) {
+      // 3 corredores verticais de passe
+      final laneXs = [0.22, 0.50, 0.78];
+      for (int i = 0; i < 3; i++) {
+        final isActive = i == activePassLane;
+        final rect = Rect.fromCenter(
+          center: Offset(size.width * laneXs[i], size.height * 0.45),
+          width: size.width * 0.24,
+          height: size.height * 0.58,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, const Radius.circular(10)),
+          Paint()
+            ..color = isActive
+                ? const Color(0xFFFACC15).withValues(alpha: 0.28)
+                : Colors.white.withValues(alpha: 0.08),
+        );
+        if (isActive) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect, const Radius.circular(10)),
+            Paint()
+              ..color = const Color(0xFFFACC15)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4,
+          );
+          canvas.drawCircle(
+            Offset(size.width * laneXs[i], size.height * 0.24),
+            12,
+            Paint()..color = const Color(0xFFEF4444),
+          );
+        }
+      }
+      final userX = chosenLane != null ? laneXs[chosenLane!] : laneXs[1];
+      canvas.drawCircle(
+        Offset(size.width * userX, size.height * 0.68),
+        14,
+        Paint()..color = const Color(0xFF38BDF8),
+      );
+    } else if (isShootingType) {
       final gkCenter = Offset(size.width * keeperX, size.height * keeperY);
       canvas.drawCircle(gkCenter, 13, Paint()..color = const Color(0xFFF59E0B));
       canvas.drawCircle(
@@ -1046,7 +1653,18 @@ class _PitchPainter extends CustomPainter {
         );
       }
 
-      // Mira grande e nítida no destino
+      // Mira grande e nítida no destino (+ anel de dispersão no pelado)
+      if (pitchType.bounceJitter > 0.015) {
+        final scatterR = (pitchType.bounceJitter * size.width).clamp(16.0, 28.0);
+        canvas.drawCircle(
+          p2,
+          scatterR,
+          Paint()
+            ..color = const Color(0xFFF59E0B).withValues(alpha: 0.48)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6,
+        );
+      }
       canvas.drawCircle(
         p2,
         16,
@@ -1063,9 +1681,60 @@ class _PitchPainter extends CustomPainter {
       canvas.drawCircle(p2, 3, Paint()..color = Colors.white);
     }
 
-    // Bola
+    // Indicador visual de vento no relvado (legível antes de rematar/passar)
+    if (windKmh > 2 &&
+        (isShootingType ||
+            type == MiniGameType.passe ||
+            type == MiniGameType.canto)) {
+      final dir = windX >= 0 ? 1.0 : -1.0;
+      final startX = size.width * (dir > 0 ? 0.78 : 0.94);
+      final endX = startX + dir * (16.0 + (windKmh * 0.6).clamp(0.0, 18.0));
+      final wy = size.height * 0.07;
+      final windPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.75)
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(Offset(startX, wy), Offset(endX, wy), windPaint);
+      canvas.drawLine(
+          Offset(endX, wy), Offset(endX - dir * 5, wy - 4), windPaint);
+      canvas.drawLine(
+          Offset(endX, wy), Offset(endX - dir * 5, wy + 4), windPaint);
+    }
+
+    // Poças subtis em relva encharcada
+    if (pitchType.isEncharcado) {
+      final puddlePaint = Paint()..color = Colors.lightBlueAccent.withValues(alpha: 0.14);
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(size.width * 0.30, size.height * 0.56),
+          width: 44,
+          height: 18,
+        ),
+        puddlePaint,
+      );
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(size.width * 0.70, size.height * 0.40),
+          width: 38,
+          height: 16,
+        ),
+        puddlePaint,
+      );
+    }
+
+    // Bola (+ anel de impacto no hit-stop)
     final ballPx = Offset(size.width * ballPos.dx, size.height * ballPos.dy);
     final radius = 9.5 * ballScale;
+    if (impactFlash) {
+      canvas.drawCircle(
+        ballPx,
+        radius * 2.1,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.8,
+      );
+    }
     canvas.drawCircle(
       ballPx + const Offset(2, 3),
       radius,
@@ -1092,7 +1761,10 @@ class _PitchPainter extends CustomPainter {
       oldDelegate.targetPos != targetPos ||
       oldDelegate.aimPoint != aimPoint ||
       oldDelegate.previewControl != previewControl ||
-      oldDelegate.previewEnd != previewEnd;
+      oldDelegate.previewEnd != previewEnd ||
+      oldDelegate.activePassLane != activePassLane ||
+      oldDelegate.chosenLane != chosenLane ||
+      oldDelegate.impactFlash != impactFlash;
 }
 
 class _TimingBarPainter extends CustomPainter {

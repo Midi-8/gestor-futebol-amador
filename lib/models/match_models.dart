@@ -6,7 +6,11 @@ enum MiniGameType {
   duelo,
   canto,
   drible,
-  umContraUm;
+  umContraUm,
+  cabeceamento,
+  volei,
+  defesaGr,
+  intercecao;
 
   String get title {
     switch (this) {
@@ -26,6 +30,60 @@ enum MiniGameType {
         return 'Drible 1 contra 1';
       case MiniGameType.umContraUm:
         return 'Isolado c/ Guarda-Redes';
+      case MiniGameType.cabeceamento:
+        return 'Cabeceamento de Canto';
+      case MiniGameType.volei:
+        return 'Remate de Primeira';
+      case MiniGameType.defesaGr:
+        return 'Defesa Decisiva';
+      case MiniGameType.intercecao:
+        return 'Corte e Contra-Ataque';
+    }
+  }
+}
+
+enum MatchWeather {
+  sol,
+  chuva,
+  vento,
+  noiteFria;
+
+  String get label {
+    switch (this) {
+      case MatchWeather.sol:
+        return 'Sol';
+      case MatchWeather.chuva:
+        return 'Chuva';
+      case MatchWeather.vento:
+        return 'Vento Forte';
+      case MatchWeather.noiteFria:
+        return 'Noite Fria';
+    }
+  }
+
+  String get shortNote {
+    switch (this) {
+      case MatchWeather.sol:
+        return 'Tarde limpa e relvado rápido';
+      case MatchWeather.chuva:
+        return 'Relvado escorregadio, bola ganha velocidade';
+      case MatchWeather.vento:
+        return 'Rajadas fortes afetam remates e cruzamentos';
+      case MatchWeather.noiteFria:
+        return 'Ambiente pesado sob os holofotes';
+    }
+  }
+
+  double get windMultiplier {
+    switch (this) {
+      case MatchWeather.sol:
+        return 0.7;
+      case MatchWeather.chuva:
+        return 1.1;
+      case MatchWeather.vento:
+        return 1.8;
+      case MatchWeather.noiteFria:
+        return 1.0;
     }
   }
 }

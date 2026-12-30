@@ -4,6 +4,7 @@ import '../services/save_service.dart';
 import '../theme/app_theme.dart';
 import 'game_shell_screen.dart';
 import 'new_career_screen.dart';
+import 'quick_onboarding_screen.dart';
 
 class TitleScreen extends StatefulWidget {
   const TitleScreen({super.key});
@@ -53,16 +54,21 @@ class _TitleScreenState extends State<TitleScreen> {
     _loadSlots();
   }
 
-  Future<void> _startNewCareer({int? targetSlot}) async {
+  Future<void> _startNewCareer({int? targetSlot, bool forcePrologue = false}) async {
     final slot = targetSlot ?? _firstEmptySlot;
     if (_slots[slot] != null && targetSlot == null && _slots.every((s) => s != null)) {
       final chosen = await _pickSlotToOverwrite();
       if (chosen == null || !mounted) return;
-      return _startNewCareer(targetSlot: chosen);
+      return _startNewCareer(targetSlot: chosen, forcePrologue: forcePrologue);
     }
 
+    final isFirstTimePlayer = _slots.every((s) => s == null);
     final created = await Navigator.of(context).push<CareerState>(
-      MaterialPageRoute(builder: (_) => const NewCareerScreen()),
+      MaterialPageRoute(
+        builder: (_) => (isFirstTimePlayer || forcePrologue)
+            ? const QuickOnboardingScreen()
+            : const NewCareerScreen(),
+      ),
     );
     if (created != null && mounted) {
       await _saveService.saveCareer(created, slot: slot);

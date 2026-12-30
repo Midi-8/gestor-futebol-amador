@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/career_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/league_position_chart.dart';
 
 class LeagueScreen extends StatelessWidget {
   final CareerState state;
@@ -36,6 +37,13 @@ class LeagueScreen extends StatelessWidget {
           style: const TextStyle(fontSize: 12, color: AppColors.inkSecondary),
         ),
         const SizedBox(height: 12),
+        if (state.historicoPosicoes.length >= 2) ...[
+          LeaguePositionChart(
+            positions: state.historicoPosicoes,
+            totalTeams: state.equipas.length,
+          ),
+          const SizedBox(height: 12),
+        ],
         Container(
           decoration: BoxDecoration(
             color: AppColors.surface,

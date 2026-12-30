@@ -117,7 +117,7 @@ class Team {
         cidade: json['cidade'] as String,
         corPrimaria: json['corPrimaria'] as int,
         corSecundaria: json['corSecundaria'] as int,
-        pitchType: PitchType.values.byName(json['pitchType'] as String),
+        pitchType: PitchType.parseSafe(json['pitchType'] as String?),
         forcaBase: json['forcaBase'] as int,
         jogos: json['jogos'] as int? ?? 0,
         vitorias: json['vitorias'] as int? ?? 0,

@@ -42,6 +42,30 @@ class DilemmaOption {
   });
 }
 
+class DilemmaTrigger {
+  final int? minSaldo;
+  final int? maxSaldo;
+  final int? maxPosicao;
+  final int? minPosicao;
+  final double? minMediaJogador;
+  final bool? requiresDerbi;
+  final int? minJornada;
+  final int? maxJornada;
+  final String? tipoTerreno;
+
+  const DilemmaTrigger({
+    this.minSaldo,
+    this.maxSaldo,
+    this.maxPosicao,
+    this.minPosicao,
+    this.minMediaJogador,
+    this.requiresDerbi,
+    this.minJornada,
+    this.maxJornada,
+    this.tipoTerreno,
+  });
+}
+
 class DilemmaEvent {
   final String id;
   final String titulo;
@@ -49,6 +73,8 @@ class DilemmaEvent {
   final String categoria;
   final GameMode? onlyMode;
   final bool isFollowUpOnly;
+  final DilemmaTrigger? trigger;
+  final int cooldownEpocas;
   final List<DilemmaOption> opcoes;
 
   const DilemmaEvent({
@@ -58,6 +84,8 @@ class DilemmaEvent {
     required this.categoria,
     this.onlyMode,
     this.isFollowUpOnly = false,
+    this.trigger,
+    this.cooldownEpocas = 2,
     required this.opcoes,
   });
 }

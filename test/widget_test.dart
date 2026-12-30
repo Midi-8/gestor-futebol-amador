@@ -1,9 +1,14 @@
+import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gestor_futebol/data/achievements_data.dart';
 import 'package:gestor_futebol/data/club_squads_data.dart';
 import 'package:gestor_futebol/data/distrital_data.dart';
 import 'package:gestor_futebol/data/portugal_afs_data.dart';
 import 'package:gestor_futebol/main.dart';
+import 'package:gestor_futebol/models/career_state.dart';
 import 'package:gestor_futebol/models/game_mode.dart';
+import 'package:gestor_futebol/models/match_models.dart';
+import 'package:gestor_futebol/services/dilemma_engine.dart';
 import 'package:gestor_futebol/services/game_engine.dart';
 import 'package:gestor_futebol/services/save_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,13 +27,20 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('Distrital FC opens title screen cleanly',
+  testWidgets('Distrital FC opens title screen cleanly and launches 60s onboarding',
       (WidgetTester tester) async {
     await tester.pumpWidget(const DistritalFcApp());
     await tester.pumpAndSettle();
 
     expect(find.text('DISTRITAL FC'), findsOneWidget);
     expect(find.text('NOVA CARREIRA'), findsOneWidget);
+
+    await tester.tap(find.text('NOVA CARREIRA'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('Prólogo Distrital'), findsOneWidget);
+    expect(find.text('Saltar Prólogo'), findsOneWidget);
   });
 
   test('All 22 Portuguese Football Associations load from JSON with valid series',
@@ -226,23 +238,70 @@ void main() {
     final fx = playerCareer.proximoJogoUsuario!;
     final firstStarter =
         playerCareer.userTeam.plantel.firstWhere((p) => p.titular);
+    final isHome1 = fx.homeTeamId == playerCareer.userTeamId;
     final summary = engine.finalizeRound(
       state: playerCareer,
       userFixture: fx,
-      homeGoals: 2,
-      awayGoals: 1,
+      homeGoals: isHome1 ? 2 : 1,
+      awayGoals: isHome1 ? 1 : 2,
       userPlayerGoals: 1,
       userPlayerAssists: 1,
       matchRating: 8.4,
       redCardPlayerIds: {firstStarter.id},
     );
-    // Player mode should NOT receive stadium ticket receipts
+    // Player mode should NOT receive stadium ticket receipts,
+    // and monthly salary is ONLY paid every 4 jornadas (not on round 1)
     expect(
       summary.detalhesFinanceiros.any((l) => l.startsWith('Bilheteira')),
       isFalse,
     );
     expect(
-      summary.detalhesFinanceiros.any((l) => l.startsWith('Salário de Jogo')),
+      summary.detalhesFinanceiros.any((l) => l.startsWith('Salário Mensal (4J)')),
+      isFalse,
+    );
+    expect(
+      summary.detalhesFinanceiros.any((l) => l.contains('cai daqui a 3 jornada')),
+      isTrue,
+    );
+    expect(
+      summary.detalhesFinanceiros.any((l) => l.startsWith('Prémio de Jogo')),
+      isTrue,
+    );
+
+    // Player promise grants immediate monthly salary raise (no lump sum cash)
+    final startPlayerMoney = playerCareer.dinheiro;
+    final startSalary = playerCareer.userPlayer!.salarioJogo;
+    final (afterPlayerPromise, _) =
+        engine.setSeasonPromise(playerCareer, 'meta_estrela');
+    expect(afterPlayerPromise.promessaEpoca, 'meta_estrela');
+    expect(afterPlayerPromise.dinheiro, startPlayerMoney);
+    expect(afterPlayerPromise.userPlayer!.salarioJogo, startSalary + 140);
+
+    // Round 4 IS payday -> monthly salary + monthly job - living cost
+    final round4 = afterPlayerPromise.copyWith(jornadaAtual: 4);
+    final fx4 = round4.calendario.firstWhere(
+      (f) =>
+          f.jornada == 4 &&
+          (f.homeTeamId == round4.userTeamId ||
+              f.awayTeamId == round4.userTeamId),
+    );
+    final paydaySummary = engine.finalizeRound(
+      state: round4,
+      userFixture: fx4,
+      homeGoals: 1,
+      awayGoals: 0,
+      userPlayerGoals: 0,
+      userPlayerAssists: 0,
+      matchRating: 7.2,
+    );
+    expect(
+      paydaySummary.detalhesFinanceiros
+          .any((l) => l.startsWith('Salário Mensal (4J):')),
+      isTrue,
+    );
+    expect(
+      paydaySummary.detalhesFinanceiros
+          .any((l) => l.startsWith('Custo de Vida Mensal')),
       isTrue,
     );
     final suspendedPlayer = summary.nextState.userTeam.plantel
@@ -323,18 +382,266 @@ void main() {
           (f.homeTeamId == lastRound.userTeamId ||
               f.awayTeamId == lastRound.userTeamId),
     );
+    final isHomeLast = lastFx.homeTeamId == lastRound.userTeamId;
     final endSummary = engine.finalizeRound(
       state: lastRound,
       userFixture: lastFx,
-      homeGoals: 3,
-      awayGoals: 0,
+      homeGoals: isHomeLast ? 3 : 0,
+      awayGoals: isHomeLast ? 0 : 3,
       userPlayerGoals: 2,
       userPlayerAssists: 1,
       matchRating: 8.8,
     );
     expect(endSummary.nextState.epocaTerminada, isTrue);
     expect(endSummary.nextState.historicoEpocas.length, 1);
+    expect(endSummary.nextState.historicoPosicoes.length, 1);
     expect(endSummary.nextState.carreiraJogos, 1);
     expect(endSummary.nextState.carreiraGolosJogador, 2);
+    expect(
+      endSummary.nextState.conquistasDesbloqueadas.contains('primeira_vitoria'),
+      isTrue,
+    );
+
+    // Promotion from 1st District division -> Campeonato de Portugal + Taça de Portugal
+    final champEquipas = endSummary.nextState.equipas.map((t) {
+      if (t.id == endSummary.nextState.userTeamId) {
+        return t.copyWith(vitorias: 30, empates: 0, derrotas: 0);
+      }
+      return t.copyWith(vitorias: 0, empates: 0, derrotas: 30);
+    }).toList();
+    final promoted = engine.startNextSeason(
+      endSummary.nextState.copyWith(equipas: champEquipas),
+    );
+    expect(promoted.divisaoId, 'nacional_cp');
+    expect(promoted.tacaPortugalPendente, isTrue);
+    expect(promoted.conquistasDesbloqueadas.contains('rumo_nacionais'), isTrue);
+
+    // Taça de Portugal giant-killing upset
+    final afterTP = engine.finalizeTacaPortugalMatch(
+      state: promoted,
+      won: true,
+      userGoals: 2,
+      oppGoals: 1,
+      matchRating: 9.0,
+    );
+    expect(afterTP.tacaPortugalPendente, isFalse);
+    expect(afterTP.conquistasDesbloqueadas.contains('tomba_gigantes'), isTrue);
+
+    // Deadline Day (-35% bargain star on round 6)
+    final deadlineState = promoted.copyWith(jornadaAtual: 6);
+    expect(engine.isDeadlineDay(deadlineState), isTrue);
+    final dlListings = engine.generateMarketListings(deadlineState);
+    expect(
+      dlListings.any((l) => l.fromTeamName.contains('DEADLINE DAY')),
+      isTrue,
+    );
+
+    // Major expansion checks: 90+ dilemmas, 12 mini-games, 20 achievements,
+    // pre-match statement & weekly action guard
+    expect(DistritalData.todosDilemas.length >= 90, isTrue);
+    expect(MiniGameType.values.length, 12);
+    expect(AchievementsData.all.length, 21);
+
+    final (afterStmt, stmtMsg) =
+        engine.setPreMatchStatement(deadlineState, 'provocar');
+    expect(afterStmt.declaracaoPreJogo, 'provocar');
+    expect(afterStmt.reputacao, greaterThan(deadlineState.reputacao));
+    expect(stmtMsg.isNotEmpty, isTrue);
+
+    final (afterAction, _) =
+        engine.applyWeeklyAction(afterStmt.copyWith(acaoSemanaFeita: false), 'acao_socios');
+    expect(afterAction.acaoSemanaFeita, isTrue);
+    expect(afterAction.relacaoAdeptos, greaterThan(afterStmt.relacaoAdeptos));
+
+    final (blockedAction, blockedMsg) =
+        engine.applyWeeklyAction(afterAction, 'analise_video');
+    expect(blockedAction.acaoSemanaFeita, isTrue);
+    expect(blockedMsg.contains('Já realizaste'), isTrue);
+
+    // Fase 1: Parameterized dilemmas (interpolation, triggers, cooldown, save compat)
+    final greve = DistritalData.findDilemmaById('ext_tr_greve_premios')!;
+    final resolvedGreve = DilemmaEngine.resolveEvent(greve, afterAction);
+    expect(resolvedGreve.titulo.contains('{'), isFalse);
+    expect(resolvedGreve.descricao.contains('{'), isFalse);
+    expect(resolvedGreve.titulo.contains(afterAction.userTeam.nome), isTrue);
+
+    // Trigger evaluation (saldo, jornada, terreno)
+    expect(
+      DilemmaEngine.matchesTrigger(
+        greve,
+        afterAction.copyWith(dinheiro: 5000, jornadaAtual: 5),
+      ),
+      isFalse,
+    );
+    expect(
+      DilemmaEngine.matchesTrigger(
+        greve,
+        afterAction.copyWith(dinheiro: 200, jornadaAtual: 5),
+      ),
+      isTrue,
+    );
+    final peladoEvent = DistritalData.findDilemmaById('ext_tr_relvado_inundado')!;
+    final peladoTeams = afterAction.equipas
+        .map((t) => t.id == afterAction.userTeamId
+            ? t.copyWith(pitchType: PitchType.pelado)
+            : t)
+        .toList();
+    expect(
+      DilemmaEngine.matchesTrigger(
+        peladoEvent,
+        afterAction.copyWith(equipas: peladoTeams),
+      ),
+      isTrue,
+    );
+
+    // Cooldown across consecutive seasons
+    final (afterGreve, _) = engine.applyDilemmaOption(
+      afterAction.copyWith(dilemaResolvidoEstaSemana: false, dinheiro: 1000),
+      greve,
+      greve.opcoes.last,
+    );
+    expect(afterGreve.dilemasRecentes[greve.id], afterAction.epoca);
+    expect(DilemmaEngine.isInCooldown(greve, afterGreve), isTrue);
+    expect(
+      DilemmaEngine.isInCooldown(
+        greve,
+        afterGreve.copyWith(epoca: afterAction.epoca + 1),
+      ),
+      isTrue,
+    );
+    expect(
+      DilemmaEngine.isInCooldown(
+        greve,
+        afterGreve.copyWith(epoca: afterAction.epoca + 2),
+      ),
+      isFalse,
+    );
+    final picked = DilemmaEngine.pickNextDilemma(afterGreve, Random(7));
+    expect(picked.id != greve.id, isTrue);
+
+    // Backward compatibility: legacy JSON missing dilemasRecentes decodes cleanly
+    final legacyJson = afterGreve.toJson()
+      ..remove('dilemasRecentes')
+      ..remove('alertaVidaAmadora')
+      ..remove('bichoPrometido');
+    final decodedLegacy = CareerState.fromJson(legacyJson);
+    expect(decodedLegacy.dilemasRecentes, isEmpty);
+    expect(decodedLegacy.alertaVidaAmadora, isNull);
+    expect(decodedLegacy.bichoPrometido, isNull);
+
+    // Fase 2: PitchType physics/safe parse + O Bicho (boost, win payout, loss penalty)
+    expect(PitchType.pelado.injuryMultiplier, greaterThan(PitchType.relvaNatural.injuryMultiplier));
+    expect(PitchType.pelado.bounceJitter, greaterThan(0.02));
+    expect(PitchType.relvaEncharcada.passFriction, lessThan(0.85));
+    expect(PitchType.parseSafe('unknown_old_pitch'), PitchType.sintetico);
+
+    final (withBicho, _) = engine.promiseBicho(afterGreve, 'dinheiro');
+    expect(withBicho.bichoPrometido, 'dinheiro');
+    expect(withBicho.bonusProximoJogo, greaterThan(afterGreve.bonusProximoJogo));
+
+    final bichoFx = withBicho.proximoJogoUsuario;
+    if (bichoFx != null) {
+      final isH = bichoFx.homeTeamId == withBicho.userTeamId;
+      final bichoWin = engine.finalizeRound(
+        state: withBicho.copyWith(dinheiro: 1000),
+        userFixture: bichoFx,
+        homeGoals: isH ? 2 : 0,
+        awayGoals: isH ? 0 : 2,
+        userPlayerGoals: 1,
+        userPlayerAssists: 0,
+        matchRating: 7.8,
+      );
+      expect(bichoWin.nextState.bichoPrometido, isNull);
+      expect(
+        bichoWin.detalhesFinanceiros.any((l) => l.contains('O Bicho pago')),
+        isTrue,
+      );
+
+      final bichoLoss = engine.finalizeRound(
+        state: withBicho.copyWith(dinheiro: 1000),
+        userFixture: bichoFx,
+        homeGoals: isH ? 0 : 2,
+        awayGoals: isH ? 2 : 0,
+        userPlayerGoals: 0,
+        userPlayerAssists: 0,
+        matchRating: 5.5,
+      );
+      expect(bichoLoss.deltaBalneario, lessThan(-5));
+    }
+
+    // Fase 3: Money sinks (progressive club fixed costs, promotion bonus, scaled player expenses)
+    final baseFixed = GameEngine.clubFixedCostsPerRound(afterGreve);
+    final upgradedFixed = GameEngine.clubFixedCostsPerRound(
+      afterGreve.copyWith(nivelRelvado: 3, nivelBar: 3, nivelAcademia: 3, epoca: 4),
+    );
+    expect(upgradedFixed.total, greaterThan(baseFixed.total));
+
+    final basicPlayerExp = GameEngine.playerMonthlyExpenses(
+      afterGreve.copyWith(mode: GameMode.jogador, bensPessoais: const []),
+    );
+    final luxuryPlayerExp = GameEngine.playerMonthlyExpenses(
+      afterGreve.copyWith(
+        mode: GameMode.jogador,
+        bensPessoais: const ['carro', 'relogio', 'cafe_vila'],
+      ),
+    );
+    expect(luxuryPlayerExp.total, greaterThan(basicPlayerExp.total));
+    final aptPlayerExp = GameEngine.playerMonthlyExpenses(
+      afterGreve.copyWith(
+        mode: GameMode.jogador,
+        bensPessoais: const ['apartamento'],
+      ),
+    );
+    expect(aptPlayerExp.renda, lessThan(basicPlayerExp.renda));
+
+    // Fase 5: Career transition (Player 35+ -> Manager preserving full history/medals/rivalries)
+    final youngPlayer = engine.createNewCareer(
+      mode: GameMode.jogador,
+      name: 'Veterano Teste',
+      associacaoId: afPorto.id,
+      divisaoId: ligaPro.id,
+      serieId: ligaPro.series.first.id,
+      selectedTeamId: 'af_porto_padroense',
+      playerPosition: PlayerPosition.ava,
+    );
+    expect(youngPlayer.podeAssumirBanco, isFalse);
+    final (blockedRetire, blockedRetMsg) = engine.retirePlayerToManager(youngPlayer);
+    expect(blockedRetire.mode, GameMode.jogador);
+    expect(blockedRetMsg.contains('35 anos'), isTrue);
+
+    final agedEquipas = youngPlayer.equipas.map((t) {
+      if (t.id != youngPlayer.userTeamId) return t;
+      return t.copyWith(
+        plantel: t.plantel
+            .map((p) => p.id == youngPlayer.userPlayerId
+                ? p.copyWith(idade: 36)
+                : p)
+            .toList(),
+      );
+    }).toList();
+    final veteranPlayer = youngPlayer.copyWith(
+      equipas: agedEquipas,
+      carreiraJogos: 120,
+      carreiraGolosJogador: 64,
+      conquistasDesbloqueadas: const ['primeira_vitoria', 'artilheiro_10'],
+      manchetes: const ['Manchete antiga preservada!'],
+    );
+    expect(veteranPlayer.podeAssumirBanco, isTrue);
+    final (nowManager, _) = engine.retirePlayerToManager(veteranPlayer);
+    expect(nowManager.mode, GameMode.treinador);
+    expect(nowManager.reformadoComoJogador, isTrue);
+    expect(nowManager.userPlayerId, isNull);
+    expect(nowManager.carreiraJogos, 120);
+    expect(nowManager.carreiraGolosJogador, 64);
+    expect(nowManager.rivalId, veteranPlayer.rivalId);
+    expect(nowManager.manchetes.contains('Manchete antiga preservada!'), isTrue);
+    expect(nowManager.conquistasDesbloqueadas.contains('lenda_banco'), isTrue);
+    expect(nowManager.userTeam.plantel.where((p) => p.titular).length, 11);
+
+    final retireCode = save.exportCareerCode(nowManager);
+    final retireReloaded = save.importCareerCode(retireCode);
+    expect(retireReloaded, isNotNull);
+    expect(retireReloaded!.reformadoComoJogador, isTrue);
+    expect(retireReloaded.mode, GameMode.treinador);
   });
 }

@@ -10,7 +10,16 @@ import '../services/game_engine.dart';
 import '../theme/app_theme.dart';
 
 class NewCareerScreen extends StatefulWidget {
-  const NewCareerScreen({super.key});
+  final GameMode? initialMode;
+  final int onboardingBonusRep;
+  final String? onboardingHeadline;
+
+  const NewCareerScreen({
+    super.key,
+    this.initialMode,
+    this.onboardingBonusRep = 0,
+    this.onboardingHeadline,
+  });
 
   @override
   State<NewCareerScreen> createState() => _NewCareerScreenState();
@@ -47,6 +56,12 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialMode != null) {
+      _mode = widget.initialMode!;
+      if (_mode == GameMode.jogador) {
+        _nameController.text = 'Miguel Silva';
+      }
+    }
     _selectedAf = PortugalAfsData.associacoes.first;
     _selectedDivision = _selectedAf.divisoes.first;
     _selectedSeries = _selectedDivision.series.first;
@@ -127,7 +142,7 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
         : _nameController.text.trim();
 
     final engine = GameEngine();
-    final career = engine.createNewCareer(
+    var career = engine.createNewCareer(
       mode: _mode,
       name: name,
       associacaoId: _selectedAf.id,
@@ -141,6 +156,15 @@ class _NewCareerScreenState extends State<NewCareerScreen> {
               : null,
       previewSeed: _previewSeed,
     );
+
+    if (widget.onboardingBonusRep > 0 || widget.onboardingHeadline != null) {
+      career = career.copyWith(
+        reputacao: career.reputacao + widget.onboardingBonusRep,
+        manchetes: widget.onboardingHeadline != null
+            ? [widget.onboardingHeadline!, ...career.manchetes.take(7)]
+            : career.manchetes,
+      );
+    }
 
     Navigator.of(context).pop(career);
   }

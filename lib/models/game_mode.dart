@@ -44,16 +44,30 @@ enum PlayerPosition {
 
 enum PitchType {
   relvaNatural,
+  relvaEncharcada,
   sintetico,
+  sinteticoGasto,
   pelado,
   peladoLama;
+
+  static PitchType parseSafe(String? raw) {
+    if (raw == null) return PitchType.sintetico;
+    for (final v in PitchType.values) {
+      if (v.name == raw) return v;
+    }
+    return PitchType.sintetico;
+  }
 
   String get label {
     switch (this) {
       case PitchType.relvaNatural:
-        return 'Relva Natural';
+        return 'Relva Boa';
+      case PitchType.relvaEncharcada:
+        return 'Relva Encharcada';
       case PitchType.sintetico:
         return 'Sintético';
+      case PitchType.sinteticoGasto:
+        return 'Sintético Gasto';
       case PitchType.pelado:
         return 'Pelado';
       case PitchType.peladoLama:
@@ -61,16 +75,79 @@ enum PitchType {
     }
   }
 
+  bool get isPelado => this == PitchType.pelado || this == PitchType.peladoLama;
+
+  bool get isEncharcado =>
+      this == PitchType.relvaEncharcada || this == PitchType.peladoLama;
+
   double get speedMultiplier {
     switch (this) {
       case PitchType.relvaNatural:
         return 1.0;
+      case PitchType.relvaEncharcada:
+        return 0.80;
       case PitchType.sintetico:
-        return 1.08;
+        return 1.06;
+      case PitchType.sinteticoGasto:
+        return 0.96;
+      case PitchType.pelado:
+        return 0.90;
+      case PitchType.peladoLama:
+        return 0.76;
+    }
+  }
+
+  /// Multiplicador de risco de lesão durante o jogo
+  double get injuryMultiplier {
+    switch (this) {
+      case PitchType.relvaNatural:
+        return 1.0;
+      case PitchType.relvaEncharcada:
+        return 1.25;
+      case PitchType.sintetico:
+        return 1.05;
+      case PitchType.sinteticoGasto:
+        return 1.30;
+      case PitchType.pelado:
+        return 1.55;
+      case PitchType.peladoLama:
+        return 1.75;
+    }
+  }
+
+  /// Micro-variação irregular do ressalto da bola nos minijogos (pelado/lama)
+  double get bounceJitter {
+    switch (this) {
+      case PitchType.pelado:
+        return 0.032;
+      case PitchType.peladoLama:
+        return 0.040;
+      case PitchType.sinteticoGasto:
+        return 0.015;
+      case PitchType.relvaEncharcada:
+        return 0.010;
+      case PitchType.sintetico:
+        return 0.004;
+      case PitchType.relvaNatural:
+        return 0.0;
+    }
+  }
+
+  /// Atrito nos passes rasteiros (< 1.0 trava a bola na relva encharcada/lama)
+  double get passFriction {
+    switch (this) {
+      case PitchType.relvaEncharcada:
+        return 0.82;
+      case PitchType.peladoLama:
+        return 0.84;
       case PitchType.pelado:
         return 0.92;
-      case PitchType.peladoLama:
-        return 0.78;
+      case PitchType.sinteticoGasto:
+        return 0.96;
+      case PitchType.sintetico:
+        return 1.04;
+      case PitchType.relvaNatural:
+        return 1.0;
     }
   }
 }

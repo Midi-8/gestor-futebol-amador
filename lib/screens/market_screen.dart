@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/career_state.dart';
 import '../models/cup_and_transfers.dart';
 import '../models/game_mode.dart';
+import '../services/game_engine.dart';
 import '../theme/app_theme.dart';
 
 class MarketScreen extends StatelessWidget {
@@ -63,7 +64,7 @@ class MarketScreen extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${userP.contratoEpocas} época(s) restantes • €${userP.salarioJogo}/jogo',
+                          '${userP.contratoEpocas} época(s) restantes • €${userP.salarioJogo}/mês',
                           style: const TextStyle(
                             color: AppColors.inkSecondary,
                             fontSize: 12,
@@ -125,7 +126,7 @@ class MarketScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${o.divisaoNome} • Prémio €${o.premioAssinatura} • €${o.salarioPorJogo}/jogo',
+                      '${o.divisaoNome} • Prémio €${o.premioAssinatura} • €${o.salarioPorJogo}/mês',
                       style: const TextStyle(
                         color: AppColors.inkSecondary,
                         fontSize: 12.5,
@@ -182,6 +183,33 @@ class MarketScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
+        if (GameEngine().isDeadlineDay(state)) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: AppColors.amberSoft.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.amber, width: 1.3),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.timer, color: AppColors.amber, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'FECHO DE MERCADO (DEADLINE DAY)! Estrela em saldo relâmpago (-35%) disponível hoje!',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (state.propostasTreinador.isNotEmpty) ...[
           const Text(
             'Convites de Outros Clubes (Carreira)',

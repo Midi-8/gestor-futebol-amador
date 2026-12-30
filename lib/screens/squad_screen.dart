@@ -143,6 +143,18 @@ class _SquadScreenState extends State<SquadScreen> {
               '-40% desgaste físico em todos os jogos +3 Velocidade',
               Icons.directions_run
             ),
+            (
+              'cabeca_ouro',
+              'Cabeça de Ouro',
+              'Zona verde maior nos cabeceamentos de canto +3 Remate',
+              Icons.sports_soccer
+            ),
+            (
+              'muralha',
+              'Muralha',
+              'Reflexos extra nas defesas decisivas +4 Defesa',
+              Icons.shield
+            ),
           ].map((sk) {
             final owned = state.habilidadesJogador.contains(sk.$1);
             return _UpgradeTile(

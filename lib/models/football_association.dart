@@ -78,15 +78,21 @@ class ClubTemplate {
 
     PitchType pitch;
     if (tier == 1) {
-      pitch = hash % 3 == 0 ? PitchType.relvaNatural : PitchType.sintetico;
+      pitch = hash % 4 == 0
+          ? PitchType.relvaNatural
+          : (hash % 4 == 1 ? PitchType.relvaEncharcada : PitchType.sintetico);
     } else if (tier == 2) {
-      pitch = hash % 5 == 0 ? PitchType.relvaNatural : PitchType.sintetico;
+      pitch = hash % 4 == 0
+          ? PitchType.sinteticoGasto
+          : (hash % 5 == 0 ? PitchType.relvaNatural : PitchType.sintetico);
     } else {
       final r = hash % 5;
       if (r == 0) {
         pitch = PitchType.peladoLama;
-      } else if (r <= 2) {
+      } else if (r == 1 || r == 2) {
         pitch = PitchType.pelado;
+      } else if (r == 3) {
+        pitch = PitchType.sinteticoGasto;
       } else {
         pitch = PitchType.sintetico;
       }

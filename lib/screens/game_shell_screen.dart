@@ -6,6 +6,8 @@ import '../models/dilemma_event.dart';
 import '../models/game_mode.dart';
 import '../models/match_models.dart';
 import '../models/sponsor.dart';
+import '../models/team.dart';
+import '../services/feedback_service.dart';
 import '../services/game_engine.dart';
 import '../services/save_service.dart';
 import '../theme/app_theme.dart';
@@ -162,6 +164,40 @@ class _GameShellScreenState extends State<GameShellScreen> {
     }
   }
 
+  Future<void> _handlePlayTacaPortugal() async {
+    if (!_state.tacaPortugalPendente) return;
+    final oppName = _state.tacaPortugalAdversario ?? 'Clube da 1.ª Liga';
+    final giantTeam = Team(
+      id: 'taca_portugal_giant',
+      nome: oppName,
+      sigla: oppName.substring(0, oppName.length >= 3 ? 3 : oppName.length).toUpperCase(),
+      cidade: 'Portugal',
+      corPrimaria: 0xFF0F172A,
+      corSecundaria: 0xFFFFFFFF,
+      pitchType: PitchType.relvaNatural,
+      forcaBase: _state.tacaPortugalForca,
+    );
+    final tpFixture = Fixture(
+      jornada: _state.jornadaAtual,
+      homeTeamId: _state.userTeamId,
+      awayTeamId: giantTeam.id,
+    );
+    final updated = await Navigator.of(context).push<CareerState>(
+      MaterialPageRoute(
+        builder: (_) => MatchScreen(
+          state: _state,
+          fixture: tpFixture,
+          isTacaPortugal: true,
+          cupStageName: 'Taça de Portugal',
+          overrideOpponentTeam: giantTeam,
+        ),
+      ),
+    );
+    if (updated != null) {
+      await _updateState(updated);
+    }
+  }
+
   void _handleSignPlayer(MarketListing listing) {
     final (next, msg) = _engine.signPlayer(_state, listing);
     _updateState(next, snackMessage: msg);
@@ -220,6 +256,16 @@ class _GameShellScreenState extends State<GameShellScreen> {
     _updateState(_state.copyWith(planoPreJogo: plan));
   }
 
+  void _handleSetPreMatchStatement(String statement) {
+    final (next, msg) = _engine.setPreMatchStatement(_state, statement);
+    _updateState(next, snackMessage: msg);
+  }
+
+  void _handleWeeklyAction(String actionId) {
+    final (next, msg) = _engine.applyWeeklyAction(_state, actionId);
+    _updateState(next, snackMessage: msg);
+  }
+
   Widget _buildActiveTab() {
     switch (_tabIndex) {
       case 0:
@@ -229,6 +275,7 @@ class _GameShellScreenState extends State<GameShellScreen> {
           onResolveDilemma: _handleDilemma,
           onPlayMatch: _handlePlayMatch,
           onPlayCupMatch: _handlePlayCupMatch,
+          onPlayTacaPortugal: _handlePlayTacaPortugal,
           onAdvanceBye: () => _updateState(
             _engine.advanceByeRound(_state),
             snackMessage: 'Jornada de folga concluída! +15 energia recuperada.',
@@ -236,6 +283,8 @@ class _GameShellScreenState extends State<GameShellScreen> {
           onNextSeason: _handleNextSeason,
           onSetPromise: _handleSetPromise,
           onChangePreMatchPlan: _handleChangePreMatchPlan,
+          onSetPreMatchStatement: _handleSetPreMatchStatement,
+          onWeeklyAction: _handleWeeklyAction,
           onAutoPickBestEleven: _handleAutoPickBestEleven,
           onOpenMarket: () => setState(() => _tabIndex = 2),
           onScoutOpponent: () {
@@ -248,6 +297,19 @@ class _GameShellScreenState extends State<GameShellScreen> {
           },
           onSetPlayerJob: (jobKey) {
             final (next, msg) = _engine.setPlayerJob(_state, jobKey);
+            _updateState(next, snackMessage: msg);
+          },
+          onResolvePlayerRequest: (action) {
+            final (next, msg) = _engine.resolvePlayerRequest(_state, action);
+            _updateState(next, snackMessage: msg);
+          },
+          onPromiseBicho: (tipo) {
+            final (next, msg) = _engine.promiseBicho(_state, tipo);
+            _updateState(next, snackMessage: msg);
+          },
+          onOpenSquad: () => setState(() => _tabIndex = 1),
+          onRetireToManager: () {
+            final (next, msg) = _engine.retirePlayerToManager(_state);
             _updateState(next, snackMessage: msg);
           },
         );
@@ -357,6 +419,22 @@ class _GameShellScreenState extends State<GameShellScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: FeedbackService.enabled
+                ? 'Desativar som e vibração'
+                : 'Ativar som e vibração',
+            onPressed: () {
+              setState(() => FeedbackService.enabled = !FeedbackService.enabled);
+              FeedbackService.tap();
+            },
+            icon: Icon(
+              FeedbackService.enabled
+                  ? Icons.volume_up_outlined
+                  : Icons.volume_off_outlined,
+              size: 20,
+              color: AppColors.inkSecondary,
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Center(
