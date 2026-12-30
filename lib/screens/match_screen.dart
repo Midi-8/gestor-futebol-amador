@@ -46,6 +46,7 @@ class _MatchScreenState extends State<MatchScreen> {
   int _awayGoals = 0;
   int _userPlayerGoals = 0;
   int _userPlayerAssists = 0;
+  int _userPlayerTackles = 0;
   double _rating = 6.5;
 
   late TacticStyle _tactic;
@@ -146,11 +147,24 @@ class _MatchScreenState extends State<MatchScreen> {
               77 + _rng.nextInt(9),
             };
     }
+    final schedInfo = widget.isCupMatch
+        ? MatchScheduleHelper.scheduleForCupRound(
+            epoca: widget.state.epoca,
+            triggerRound: widget.fixture.jornada,
+            totalJornadas: widget.state.totalJornadas,
+            faseIndex: widget.state.tacaDistrital?.faseIndex ?? 0,
+          )
+        : MatchScheduleHelper.scheduleForLeagueRound(
+            epoca: widget.state.epoca,
+            jornada: widget.fixture.jornada,
+            totalJornadas: widget.state.totalJornadas,
+            homeTeamId: widget.fixture.homeTeamId,
+          );
     _logs.add(MatchEventLog(
       minuto: 0,
       texto: widget.isCupMatch
-          ? 'Apito inicial da ${widget.cupStageName ?? "Taça Distrital"}! Campo: ${_homeTeam.pitchType.label} • Tempo: ${_weather.label} (${_weather.shortNote}).'
-          : 'Apito inicial em ${_homeTeam.cidade}! Campo: ${_homeTeam.pitchType.label} • Tempo: ${_weather.label} (${_weather.shortNote}).',
+          ? '${schedInfo.labelCompleto} — Apito inicial da ${widget.cupStageName ?? "Taça Distrital"}! Campo: ${_homeTeam.pitchType.label} • Tempo: ${_weather.label}.'
+          : '${schedInfo.labelCompleto} — Apito inicial em ${_homeTeam.cidade}! Campo: ${_homeTeam.pitchType.label} • Tempo: ${_weather.label}.',
     ));
     if (_userPlayerUnavailable) {
       _logs.insert(
@@ -551,22 +565,28 @@ class _MatchScreenState extends State<MatchScreen> {
     final declOppDelta = declaracao == 'blindar' ? -2 : 0;
     final (posAttDelta, posOppDelta) = _customPositionModifiers();
 
+    final homeAdvUser = _userIsHome ? 2 : -2;
+    final rawBuffs = (widget.state.bonusProximoJogo +
+            _halfTimeBoost +
+            _lateBoost +
+            energyBonus +
+            caldeiraoBoost +
+            adjuntoBoost +
+            emChamasBoost +
+            captainBoost +
+            planUserBoost +
+            declUserBoost +
+            posAttDelta)
+        .clamp(-8, 8);
     final userStrength = widget.state.userTeam.forcaEfetiva +
-        widget.state.bonusProximoJogo +
-        _halfTimeBoost +
-        _lateBoost +
-        energyBonus +
-        caldeiraoBoost +
-        adjuntoBoost +
-        emChamasBoost +
-        captainBoost +
-        planUserBoost +
-        declUserBoost +
-        posAttDelta -
+        homeAdvUser +
+        rawBuffs -
         redPenalty +
         (_tactic == TacticStyle.ofensiva ? 3 : 0);
     final oppTeam = oppTeamForDerby;
+    final oppHomeAdv = _userIsHome ? 0 : 2;
     final oppStrength = oppTeam.forcaEfetiva +
+        oppHomeAdv +
         planOppDelta +
         declOppDelta +
         posOppDelta +
@@ -647,13 +667,26 @@ class _MatchScreenState extends State<MatchScreen> {
   }
 
   Player? _pickScorer() {
-    final attackers = _onPitch
-        .where((p) => p.posicao == PlayerPosition.ava || p.posicao == PlayerPosition.med)
-        .toList();
-    if (attackers.isNotEmpty) {
-      return attackers[_rng.nextInt(attackers.length)];
+    final eligible = _onPitch.where((p) => p.posicao != PlayerPosition.gr).toList();
+    if (eligible.isEmpty) return _onPitch.isNotEmpty ? _onPitch.first : null;
+    int totalWeight = 0;
+    final weights = <int>[];
+    for (final p in eligible) {
+      final w = switch (p.posicao) {
+        PlayerPosition.ava => 65,
+        PlayerPosition.med => 27,
+        PlayerPosition.def => 8,
+        PlayerPosition.gr => 0,
+      };
+      weights.add(w);
+      totalWeight += w;
     }
-    return _onPitch.isNotEmpty ? _onPitch.first : null;
+    var roll = _rng.nextInt(totalWeight);
+    for (int i = 0; i < eligible.length; i++) {
+      roll -= weights[i];
+      if (roll < 0) return eligible[i];
+    }
+    return eligible.first;
   }
 
   void _launchMiniGame() {
@@ -662,43 +695,56 @@ class _MatchScreenState extends State<MatchScreen> {
     final List<MiniGameType> pool;
 
     if (isPlayer && pos == PlayerPosition.gr) {
+      // Guarda-Redes: foco em defesas decisivas e reposição
       pool = [
+        MiniGameType.defesaGr,
         MiniGameType.defesaGr,
         MiniGameType.defesaGr,
         MiniGameType.defesaGr,
         MiniGameType.passe,
-        MiniGameType.penalti,
       ];
     } else if (isPlayer && pos == PlayerPosition.def) {
+      // Defesa: foco em cortes, interceções e saída de bola; golo só raro em canto!
       pool = [
+        MiniGameType.duelo,
+        MiniGameType.duelo,
+        MiniGameType.duelo,
         MiniGameType.duelo,
         MiniGameType.intercecao,
         MiniGameType.intercecao,
-        MiniGameType.cabeceamento,
+        MiniGameType.intercecao,
         MiniGameType.passe,
-        MiniGameType.canto,
-        MiniGameType.defesaGr,
+        MiniGameType.passe,
+        MiniGameType.cabeceamento,
       ];
     } else if (isPlayer && pos == PlayerPosition.med) {
+      // Médio: foco em assistências (passes/cantos), trabalho no meio-campo e poucos remates
       pool = [
         MiniGameType.passe,
-        MiniGameType.livre,
+        MiniGameType.passe,
+        MiniGameType.passe,
+        MiniGameType.passe,
+        MiniGameType.canto,
         MiniGameType.canto,
         MiniGameType.intercecao,
-        MiniGameType.volei,
-        MiniGameType.drible,
+        MiniGameType.intercecao,
+        MiniGameType.duelo,
+        MiniGameType.livre,
         MiniGameType.remate,
-        MiniGameType.penalti,
       ];
     } else if (isPlayer && pos == PlayerPosition.ava) {
+      // Avançado: foco principal em golos (remate, 1v1, cabeceamento, voleio, drible)
       pool = [
         MiniGameType.remate,
+        MiniGameType.remate,
+        MiniGameType.remate,
+        MiniGameType.umContraUm,
         MiniGameType.umContraUm,
         MiniGameType.cabeceamento,
         MiniGameType.volei,
         MiniGameType.drible,
         MiniGameType.penalti,
-        MiniGameType.livre,
+        MiniGameType.passe,
       ];
     } else {
       pool = MiniGameType.values;
@@ -764,6 +810,10 @@ class _MatchScreenState extends State<MatchScreen> {
     setState(() {
       _pausedForMiniGame = false;
       _rating = (_rating + outcome.ratingDelta).clamp(4.0, 10.0);
+
+      if (outcome.isTackle) {
+        _userPlayerTackles++;
+      }
 
       if (outcome.isGoal) {
         if (_userIsHome) {
@@ -1166,6 +1216,7 @@ class _MatchScreenState extends State<MatchScreen> {
             matchRating: _rating,
             userPlayerGoals: _userPlayerGoals,
             userPlayerAssists: _userPlayerAssists,
+            userPlayerTackles: _userPlayerTackles,
           )
         : _engine.finalizeCupMatch(
             state: widget.state.copyWith(
@@ -1179,6 +1230,7 @@ class _MatchScreenState extends State<MatchScreen> {
             matchRating: _rating,
             userPlayerGoals: _userPlayerGoals,
             userPlayerAssists: _userPlayerAssists,
+            userPlayerTackles: _userPlayerTackles,
           );
     setState(() {
       _inPenaltyShootout = false;
@@ -1245,6 +1297,7 @@ class _MatchScreenState extends State<MatchScreen> {
       awayGoals: _awayGoals,
       userPlayerGoals: _userPlayerGoals,
       userPlayerAssists: _userPlayerAssists,
+      userPlayerTackles: _userPlayerTackles,
       matchRating: _rating,
       yellowCardPlayerIds: _yellowCardIds,
       redCardPlayerIds: _redCardIds,
@@ -1600,6 +1653,13 @@ class _MatchScreenState extends State<MatchScreen> {
                     pitchType: _homeTeam.pitchType,
                     weather: _weather,
                     skillLevel: skillLevel,
+                    difficulty: (0.48 +
+                            (((_userIsHome ? _awayTeam : _homeTeam).forcaEfetiva -
+                                    widget.state.userTeam.forcaEfetiva) *
+                                0.025) +
+                            (_userIsHome ? -0.05 : 0.08) +
+                            (widget.isCupMatch ? 0.08 : 0.0))
+                        .clamp(0.25, 0.95),
                     minuto: _minute,
                     contextText: _miniGameContext,
                     playerSkills: widget.state.habilidadesJogador,

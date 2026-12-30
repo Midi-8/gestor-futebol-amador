@@ -12,8 +12,10 @@ class MarketScreen extends StatelessWidget {
   final ValueChanged<String> onRenewContract;
   final ValueChanged<PlayerTransferOffer> onAcceptOffer;
   final ValueChanged<PlayerTransferOffer> onNegotiateOffer;
+  final ValueChanged<PlayerTransferOffer> onRejectOffer;
   final VoidCallback onLoanNationalPlayer;
   final ValueChanged<ManagerJobOffer> onAcceptManagerOffer;
+  final ValueChanged<ManagerJobOffer> onRejectManagerOffer;
 
   const MarketScreen({
     super.key,
@@ -23,8 +25,10 @@ class MarketScreen extends StatelessWidget {
     required this.onRenewContract,
     required this.onAcceptOffer,
     required this.onNegotiateOffer,
+    required this.onRejectOffer,
     required this.onLoanNationalPlayer,
     required this.onAcceptManagerOffer,
+    required this.onRejectManagerOffer,
   });
 
   @override
@@ -68,7 +72,7 @@ class MarketScreen extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${userP.contratoEpocas} época(s) restantes • €${userP.salarioJogo}/mês',
+                          'Contrato: 1 época (distrital) • €${userP.salarioJogo}/mês',
                           style: const TextStyle(
                             color: AppColors.inkSecondary,
                             fontSize: 12,
@@ -141,9 +145,14 @@ class MarketScreen extends StatelessWidget {
                       children: [
                         Expanded(
                           child: OutlinedButton(
-                            onPressed: () => onNegotiateOffer(o),
+                            onPressed: () => onRejectOffer(o),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.red,
+                              side: const BorderSide(color: AppColors.red),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                            ),
                             child: const Text(
-                              'Negociar +20%',
+                              'Recusar',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 12,
@@ -151,17 +160,37 @@ class MarketScreen extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => onNegotiateOffer(o),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                            ),
+                            child: const Text(
+                              'Negociar +20%',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: FilledButton(
                             onPressed: () => onAcceptOffer(o),
                             style: FilledButton.styleFrom(
                               backgroundColor: AppColors.green,
                               foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
                             ),
                             child: const Text(
-                              'ACEITAR',
-                              style: TextStyle(fontWeight: FontWeight.bold),
+                              'Aceitar',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                         ),
@@ -178,10 +207,47 @@ class MarketScreen extends StatelessWidget {
     // Modo Treinador: Jogadores Livres + Jogadores da AF
     final freeAgents = listings.where((l) => l.isFreeAgent).toList();
     final clubTargets = listings.where((l) => !l.isFreeAgent).toList();
+    final windowOpen = GameEngine.isRegistrationWindowOpen(state);
+    final deadlineRound = GameEngine.registrationDeadlineRound(state);
+    final monthLabel = GameEngine.currentSeasonMonth(state);
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: windowOpen ? AppColors.surface : AppColors.ink,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: windowOpen ? AppColors.border : AppColors.amber,
+              width: windowOpen ? 1 : 1.4,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                windowOpen ? Icons.calendar_month : Icons.lock_clock,
+                size: 18,
+                color: windowOpen ? AppColors.green : AppColors.amber,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  windowOpen
+                      ? '$monthLabel • Inscrições abertas até 31 de Janeiro (Jornada $deadlineRound).'
+                      : '$monthLabel • Inscrições encerradas desde 31 de Janeiro (J$deadlineRound). Não é possível inscrever reforços até à próxima época.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: windowOpen ? AppColors.inkSecondary : Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         Row(
           children: [
             const Text(
@@ -194,7 +260,7 @@ class MarketScreen extends StatelessWidget {
             ),
             const Spacer(),
             OutlinedButton.icon(
-              onPressed: onLoanNationalPlayer,
+              onPressed: windowOpen ? onLoanNationalPlayer : null,
               style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
               ),
@@ -281,15 +347,33 @@ class MarketScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () => onAcceptManagerOffer(o),
-                      child: const Text(
-                        'ASSUMIR COMANDO TÉCNICO',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => onRejectManagerOffer(o),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.red,
+                            side: const BorderSide(color: AppColors.red),
+                          ),
+                          child: const Text(
+                            'RECUSAR',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton(
+                          onPressed: () => onAcceptManagerOffer(o),
+                          child: const Text(
+                            'ASSUMIR COMANDO',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

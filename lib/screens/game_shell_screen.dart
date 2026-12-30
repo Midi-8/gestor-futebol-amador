@@ -143,6 +143,27 @@ class _GameShellScreenState extends State<GameShellScreen> {
     final cup = _state.tacaDistrital;
     if (cup == null || !cup.eliminatoriaPendente) return;
 
+    final inLeague = _state.equipas.any((t) => t.id == cup.opponentTeamId);
+    final overrideOpp = inLeague
+        ? null
+        : Team(
+            id: cup.opponentTeamId,
+            nome: cup.opponentTeamName,
+            sigla: cup.opponentTeamName
+                .replaceAll(RegExp(r'[^A-Za-z]'), '')
+                .padRight(3, 'X')
+                .substring(0, 3)
+                .toUpperCase(),
+            cidade: _state.associacaoNome,
+            corPrimaria: 0xFF1F2937,
+            corSecundaria: 0xFFFFFFFF,
+            pitchType: cup.faseIndex <= 1
+                ? PitchType.sinteticoGasto
+                : PitchType.relvaNatural,
+            forcaBase: cup.opponentStrength,
+            plantel: const [],
+          );
+
     final cupFixture = Fixture(
       jornada: _state.jornadaAtual,
       homeTeamId: cup.isHome ? _state.userTeamId : cup.opponentTeamId,
@@ -156,6 +177,7 @@ class _GameShellScreenState extends State<GameShellScreen> {
           fixture: cupFixture,
           isCupMatch: true,
           cupStageName: cup.faseNome,
+          overrideOpponentTeam: overrideOpp,
         ),
       ),
     );
@@ -411,11 +433,20 @@ class _GameShellScreenState extends State<GameShellScreen> {
             final (next, msg) = _engine.negotiateTransferOffer(_state, offer);
             _updateState(next, snackMessage: msg);
           },
+          onRejectOffer: (offer) {
+            final (next, msg) =
+                _engine.rejectPlayerTransferOffer(_state, offer);
+            _updateState(next, snackMessage: msg);
+          },
           onLoanNationalPlayer: () {
             final (next, msg) = _engine.loanNationalPlayer(_state);
             _updateState(next, snackMessage: msg);
           },
           onAcceptManagerOffer: _handleAcceptManagerOffer,
+          onRejectManagerOffer: (offer) {
+            final (next, msg) = _engine.rejectManagerJobOffer(_state, offer);
+            _updateState(next, snackMessage: msg);
+          },
         );
       case 3:
         return LeagueScreen(state: _state);

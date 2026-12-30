@@ -16,6 +16,7 @@ class Player {
   final int suspensoJornadas;
   final int golos;
   final int assistencias;
+  final int cortes;
   final int jogos;
   final int amarelos;
   final int vermelhos;
@@ -40,10 +41,11 @@ class Player {
     this.suspensoJornadas = 0,
     this.golos = 0,
     this.assistencias = 0,
+    this.cortes = 0,
     this.jogos = 0,
     this.amarelos = 0,
     this.vermelhos = 0,
-    this.contratoEpocas = 2,
+    this.contratoEpocas = 1,
     this.salarioJogo = 45,
     this.titular = true,
     this.isUser = false,
@@ -86,6 +88,7 @@ class Player {
     int? suspensoJornadas,
     int? golos,
     int? assistencias,
+    int? cortes,
     int? jogos,
     int? amarelos,
     int? vermelhos,
@@ -110,10 +113,11 @@ class Player {
       suspensoJornadas: (suspensoJornadas ?? this.suspensoJornadas).clamp(0, 5),
       golos: golos ?? this.golos,
       assistencias: assistencias ?? this.assistencias,
+      cortes: cortes ?? this.cortes,
       jogos: jogos ?? this.jogos,
       amarelos: amarelos ?? this.amarelos,
       vermelhos: vermelhos ?? this.vermelhos,
-      contratoEpocas: (contratoEpocas ?? this.contratoEpocas).clamp(0, 5),
+      contratoEpocas: (contratoEpocas ?? this.contratoEpocas).clamp(1, 1),
       salarioJogo: (salarioJogo ?? this.salarioJogo).clamp(15, 1000),
       titular: titular ?? this.titular,
       isUser: isUser ?? this.isUser,
@@ -136,6 +140,7 @@ class Player {
         'suspensoJornadas': suspensoJornadas,
         'golos': golos,
         'assistencias': assistencias,
+        'cortes': cortes,
         'jogos': jogos,
         'amarelos': amarelos,
         'vermelhos': vermelhos,
@@ -161,10 +166,11 @@ class Player {
         suspensoJornadas: json['suspensoJornadas'] as int? ?? 0,
         golos: json['golos'] as int? ?? 0,
         assistencias: json['assistencias'] as int? ?? 0,
+        cortes: json['cortes'] as int? ?? 0,
         jogos: json['jogos'] as int? ?? 0,
         amarelos: json['amarelos'] as int? ?? 0,
         vermelhos: json['vermelhos'] as int? ?? 0,
-        contratoEpocas: json['contratoEpocas'] as int? ?? 2,
+        contratoEpocas: (json['contratoEpocas'] as int? ?? 1).clamp(1, 1),
         salarioJogo: json['salarioJogo'] as int? ?? 45,
         titular: json['titular'] as bool? ?? true,
         isUser: json['isUser'] as bool? ?? false,

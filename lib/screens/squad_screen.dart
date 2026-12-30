@@ -218,57 +218,173 @@ class _SquadScreenState extends State<SquadScreen> {
           ),
           const SizedBox(height: 14),
           const Text(
-            'Habilidades Especiais em Campo',
+            'Habilidades Especiais (Por Mérito em Campo)',
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Conquistadas automaticamente através do teu rendimento, jogos, golos e assistências.',
+            style: TextStyle(fontSize: 11.5, color: AppColors.inkSecondary),
           ),
           const SizedBox(height: 8),
           ...[
             (
               'pe_canhao',
               'Pé Canhão',
-              'Remates mais rápidos, +4 Remate e quase imunes ao vento',
-              Icons.flash_on
+              'Remates mais rápidos e imunes ao vento (+4 Remate)',
+              Icons.flash_on,
+              'Meta: 8 golos na carreira (${state.carreiraGolosJogador}/8)',
+              (state.carreiraGolosJogador / 8).clamp(0.0, 1.0),
             ),
             (
               'mestre_curva',
               'Mestre da Trivela',
-              'Curva extra nos livres e cantos +4 Passe',
-              Icons.turn_right
+              'Curva extra nos livres e cantos (+4 Passe)',
+              Icons.turn_right,
+              'Meta: 6 assistências (${state.carreiraAssistenciasJogador}/6)',
+              (state.carreiraAssistenciasJogador / 6).clamp(0.0, 1.0),
             ),
             (
               'sangue_frio',
               'Sangue Frio',
-              'Guarda-redes 25% mais lento nos penáltis e 1 contra 1',
-              Icons.ac_unit
+              'GR 25% mais lento em penáltis e 1 contra 1',
+              Icons.ac_unit,
+              'Meta: Nota 8.5 num jogo ou Rep 55 (${state.reputacao}/55)',
+              (state.reputacao / 55).clamp(0.0, 1.0),
             ),
             (
               'pulmao_aco',
               'Pulmão de Aço',
-              '-40% desgaste físico em todos os jogos +3 Velocidade',
-              Icons.directions_run
+              '-40% desgaste físico em todos os jogos (+3 Vel.)',
+              Icons.directions_run,
+              'Meta: 15 jogos oficiais (${state.carreiraJogos}/15)',
+              (state.carreiraJogos / 15).clamp(0.0, 1.0),
             ),
             (
               'cabeca_ouro',
               'Cabeça de Ouro',
-              'Zona verde maior nos cabeceamentos de canto +3 Remate',
-              Icons.sports_soccer
+              'Zona verde maior nos cabeceamentos (+3 Remate)',
+              Icons.sports_soccer,
+              'Meta: 5 golos e 10 jogos (${state.carreiraGolosJogador}/5G • ${state.carreiraJogos}/10J)',
+              (((state.carreiraGolosJogador / 5).clamp(0.0, 1.0) +
+                      (state.carreiraJogos / 10).clamp(0.0, 1.0)) /
+                  2),
             ),
             (
               'muralha',
               'Muralha',
-              'Reflexos extra nas defesas decisivas +4 Defesa',
-              Icons.shield
+              'Reflexos extra nas defesas decisivas (+4 Defesa)',
+              Icons.shield,
+              'Meta: 5 jogos invicto (${state.recordeSerieInvicta}/5) ou 25 cortes (${state.carreiraCortesJogador}/25)',
+              ((state.recordeSerieInvicta / 5) > (state.carreiraCortesJogador / 25)
+                      ? (state.recordeSerieInvicta / 5)
+                      : (state.carreiraCortesJogador / 25))
+                  .clamp(0.0, 1.0),
             ),
           ].map((sk) {
             final owned = state.habilidadesJogador.contains(sk.$1);
-            return _UpgradeTile(
-              icon: sk.$4,
-              title: sk.$2,
-              subtitle: sk.$3,
-              price: 400,
-              disabled: owned,
-              disabledLabel: 'ATIVA',
-              onTap: () => widget.onUnlockSkill(sk.$1),
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: owned ? AppColors.greenTint : AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: owned ? AppColors.green : AppColors.border,
+                ),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor:
+                        owned ? AppColors.greenSoft : AppColors.background,
+                    child: Icon(
+                      sk.$4,
+                      size: 18,
+                      color: owned ? AppColors.green : AppColors.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              sk.$2,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: owned
+                                    ? AppColors.green
+                                    : AppColors.background,
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: owned
+                                      ? AppColors.green
+                                      : AppColors.border,
+                                ),
+                              ),
+                              child: Text(
+                                owned ? 'DESBLOQUEADA' : 'POR MÉRITO',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: owned
+                                      ? Colors.white
+                                      : AppColors.inkMuted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          sk.$3,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.inkSecondary,
+                          ),
+                        ),
+                        if (!owned) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            sk.$5,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.inkMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: sk.$6,
+                              minHeight: 5,
+                              backgroundColor: AppColors.surfaceMuted,
+                              valueColor: const AlwaysStoppedAnimation(
+                                  AppColors.green),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             );
           }),
           const SizedBox(height: 16),
@@ -609,7 +725,7 @@ class _UserPlayerCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${player.posicao.label} • ${player.idade} anos • ${player.golos}G ${player.assistencias}A (${player.jogos}J)',
+                      '${player.posicao.label} • ${player.idade} anos • ${player.golos}G ${player.assistencias}A ${player.cortes}C (${player.jogos}J)',
                       style: const TextStyle(
                         color: AppColors.inkSecondary,
                         fontSize: 12,
@@ -674,7 +790,6 @@ class _UpgradeTile extends StatelessWidget {
   final String subtitle;
   final int price;
   final bool disabled;
-  final String disabledLabel;
   final VoidCallback onTap;
 
   const _UpgradeTile({
@@ -683,7 +798,6 @@ class _UpgradeTile extends StatelessWidget {
     required this.subtitle,
     required this.price,
     this.disabled = false,
-    this.disabledLabel = 'MAX',
     required this.onTap,
   });
 
@@ -716,7 +830,7 @@ class _UpgradeTile extends StatelessWidget {
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 12),
           ),
-          child: Text(disabled ? disabledLabel : '€$price',
+          child: Text(disabled ? 'MAX' : '€$price',
               style: const TextStyle(fontWeight: FontWeight.bold)),
         ),
       ),

@@ -9,6 +9,7 @@ class MiniGameOutcome {
   final bool success;
   final bool isGoal;
   final bool isAssist;
+  final bool isTackle;
   final String headline;
   final String detail;
   final double ratingDelta;
@@ -17,6 +18,7 @@ class MiniGameOutcome {
     required this.success,
     this.isGoal = false,
     this.isAssist = false,
+    this.isTackle = false,
     required this.headline,
     required this.detail,
     required this.ratingDelta,
@@ -28,6 +30,7 @@ class PitchMiniGame extends StatefulWidget {
   final PitchType pitchType;
   final MatchWeather weather;
   final int skillLevel; // 40..95
+  final double difficulty; // 0.0 (acessível) .. 1.0 (exigente), 0.5 = médio
   final int minuto;
   final String contextText;
   final List<String> playerSkills;
@@ -39,6 +42,7 @@ class PitchMiniGame extends StatefulWidget {
     required this.pitchType,
     this.weather = MatchWeather.sol,
     required this.skillLevel,
+    this.difficulty = 0.5,
     required this.minuto,
     required this.contextText,
     this.playerSkills = const [],
@@ -141,10 +145,27 @@ class _PitchMiniGameState extends State<PitchMiniGame>
             widget.type == MiniGameType.umContraUm);
     final hasPeCanhao = widget.playerSkills.contains('pe_canhao');
 
-    // Movimento mais suave e legível para jogar no telemóvel (Sangue Frio abranda ainda mais o GR!)
+    // Dificuldade média com variação realista entre tipos de lance
+    // (livres, 1v1, voleios e interceções são mais exigentes; passes e penáltis mais controláveis)
+    final baseMs = switch (widget.type) {
+      MiniGameType.penalti => 2050,
+      MiniGameType.passe || MiniGameType.canto => 1950,
+      MiniGameType.remate || MiniGameType.duelo || MiniGameType.drible => 1680,
+      MiniGameType.livre ||
+      MiniGameType.umContraUm ||
+      MiniGameType.cabeceamento ||
+      MiniGameType.volei ||
+      MiniGameType.intercecao ||
+      MiniGameType.defesaGr => 1440,
+    };
+    final diffScale = (1.0 - (widget.difficulty.clamp(0.0, 1.0) - 0.5) * 0.24);
+    final loopMs = ((hasSangueFrio ? baseMs * 1.28 : baseMs) * diffScale)
+        .round()
+        .clamp(1120, 2900);
+
     _loopController = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: hasSangueFrio ? 2900 : 2250),
+      duration: Duration(milliseconds: loopMs),
     )..addListener(() {
         setState(() {
           _moverPhase = _loopController.value;
@@ -327,8 +348,8 @@ class _PitchMiniGameState extends State<PitchMiniGame>
 
     // Barreira nos livres diretos
     if (widget.type == MiniGameType.livre) {
-      if ((_ballPos.dy - _wallY).abs() < 0.032 &&
-          (_ballPos.dx - _wallCenterX).abs() < 0.115) {
+      if ((_ballPos.dy - _wallY).abs() < 0.036 &&
+          (_ballPos.dx - _wallCenterX).abs() < 0.125) {
         _resolved = true;
         _ballController.stop();
         _finish(const MiniGameOutcome(
@@ -341,12 +362,14 @@ class _PitchMiniGameState extends State<PitchMiniGame>
       }
     }
 
-    // Guarda-redes (remate, livre, penálti, 1v1)
+    // Guarda-redes (remate, livre, penálti, 1v1) — dificuldade média-exigente
     if (_isShootingType) {
-      final reach = widget.type == MiniGameType.penalti
-          ? 0.085
-          : (widget.type == MiniGameType.umContraUm ? 0.082 : 0.072);
-      if ((_ballPos.dy - _keeperY).abs() < 0.048 &&
+      final diffBonus = (widget.difficulty - 0.5) * 0.016;
+      final reach = (widget.type == MiniGameType.penalti
+              ? 0.094
+              : (widget.type == MiniGameType.umContraUm ? 0.096 : 0.088)) +
+          diffBonus;
+      if ((_ballPos.dy - _keeperY).abs() < 0.052 &&
           (_ballPos.dx - _keeperX).abs() < reach) {
         _resolved = true;
         _ballController.stop();
@@ -358,8 +381,8 @@ class _PitchMiniGameState extends State<PitchMiniGame>
         ));
       }
     } else if (widget.type == MiniGameType.passe) {
-      if ((_ballPos.dy - 0.48).abs() < 0.042 &&
-          (_ballPos.dx - _defenderX).abs() < 0.078) {
+      if ((_ballPos.dy - 0.48).abs() < 0.046 &&
+          (_ballPos.dx - _defenderX).abs() < 0.086) {
         _resolved = true;
         _ballController.stop();
         _finish(const MiniGameOutcome(
@@ -423,7 +446,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
       }
     } else if (widget.type == MiniGameType.canto) {
       final dist = (_ballPos - Offset(_cornerTargetX, 0.28)).distance;
-      if (dist <= 0.19) {
+      if (dist <= 0.155) {
         _finish(const MiniGameOutcome(
           success: true,
           isAssist: true,
@@ -432,7 +455,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
           detail: 'Cruzamento milimétrico na área e cabeceamento letal!',
           ratingDelta: 1.3,
         ));
-      } else if (dist <= 0.28) {
+      } else if (dist <= 0.24) {
         _finish(const MiniGameOutcome(
           success: true,
           isAssist: true,
@@ -450,7 +473,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
       }
     } else if (widget.type == MiniGameType.passe) {
       final dist = (_ballPos - Offset(_targetX, _targetY)).distance;
-      if (dist <= 0.18) {
+      if (dist <= 0.145) {
         _finish(const MiniGameOutcome(
           success: true,
           isAssist: true,
@@ -459,7 +482,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
           detail: 'Passe perfeito a isolar o colega na cara do golo!',
           ratingDelta: 1.2,
         ));
-      } else if (dist <= 0.28) {
+      } else if (dist <= 0.24) {
         _finish(const MiniGameOutcome(
           success: true,
           isAssist: true,
@@ -484,19 +507,21 @@ class _PitchMiniGameState extends State<PitchMiniGame>
     _loopController.stop();
 
     final distFromCenter = (_timingPos - 0.5).abs();
-    if (distFromCenter <= 0.17) {
+    if (distFromCenter <= 0.13) {
       _finish(const MiniGameOutcome(
         success: true,
+        isTackle: true,
         headline: 'CORTE LIMPO!',
         detail: 'Entrada exemplar na bola! Travaste o contra-ataque.',
         ratingDelta: 0.9,
       ));
-    } else if (distFromCenter <= 0.31) {
+    } else if (distFromCenter <= 0.24) {
       _finish(const MiniGameOutcome(
         success: true,
+        isTackle: true,
         headline: 'ALÍVIO PARA FORA!',
         detail: 'Afastaste o perigo mesmo em cima da hora.',
-        ratingDelta: 0.3,
+        ratingDelta: 0.35,
       ));
     } else {
       _finish(const MiniGameOutcome(
@@ -566,7 +591,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
     FeedbackService.kick();
 
     final hasCabecaOuro = widget.playerSkills.contains('cabeca_ouro');
-    final greenHalf = hasCabecaOuro ? 0.22 : 0.16;
+    final greenHalf = hasCabecaOuro ? 0.17 : 0.125;
     final dist = (_timingPos - 0.5).abs();
     if (dist <= greenHalf) {
       _finish(const MiniGameOutcome(
@@ -576,7 +601,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
         detail: 'Salto imperial ao primeiro poste! Bola no ângulo!',
         ratingDelta: 0.9,
       ));
-    } else if (dist <= greenHalf + 0.14) {
+    } else if (dist <= greenHalf + 0.11) {
       _finish(const MiniGameOutcome(
         success: false,
         headline: 'À BARRA!',
@@ -602,7 +627,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
 
     final dist = (_timingPos - 0.5).abs();
     final keeperLane = _keeperX < 0.42 ? 0 : (_keeperX > 0.58 ? 2 : 1);
-    if (dist <= 0.18 && lane != keeperLane) {
+    if (dist <= 0.135 && lane != keeperLane) {
       _finish(const MiniGameOutcome(
         success: true,
         isGoal: true,
@@ -610,7 +635,7 @@ class _PitchMiniGameState extends State<PitchMiniGame>
         detail: 'Remate de primeira de levantar o estádio!',
         ratingDelta: 1.0,
       ));
-    } else if (dist <= 0.24) {
+    } else if (dist <= 0.20) {
       _finish(const MiniGameOutcome(
         success: false,
         headline: 'GRANDE DEFESA!',
@@ -662,16 +687,17 @@ class _PitchMiniGameState extends State<PitchMiniGame>
     setState(() => _chosenLane = lane);
 
     if (lane == _activePassLane) {
-      final scoresCounter = Random().nextDouble() < 0.45;
+      final scoresCounter = Random().nextDouble() < 0.18;
       _finish(MiniGameOutcome(
         success: true,
-        isAssist: true,
+        isTackle: true,
+        isAssist: scoresCounter,
         isGoal: scoresCounter,
         headline: scoresCounter
             ? 'CORTE E CONTRA-ATAQUE LETAL!'
             : 'INTERCEÇÃO DE OURO!',
         detail: scoresCounter
-            ? 'Leste a linha de passe e lançaste o contra-ataque para golo!'
+            ? 'Cortaste o passe e lançaste o contra-ataque para golo!'
             : 'Cortaste o ataque adversário e entregaste a bola limpa!',
         ratingDelta: scoresCounter ? 1.1 : 0.8,
       ));

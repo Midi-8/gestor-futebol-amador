@@ -3,6 +3,7 @@ import '../data/distrital_data.dart';
 import '../models/career_state.dart';
 import '../models/dilemma_event.dart';
 import '../models/game_mode.dart';
+import '../models/match_models.dart';
 import '../services/dilemma_engine.dart';
 import '../services/feedback_service.dart';
 import '../services/game_engine.dart';
@@ -885,11 +886,11 @@ class HubScreen extends StatelessWidget {
                 const Icon(Icons.wb_sunny_outlined,
                     color: AppColors.green, size: 22),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'TORNEIO DE PRÉ-ÉPOCA (FESTAS DA VILA)',
                         style: TextStyle(
                           color: AppColors.green,
@@ -898,8 +899,10 @@ class HubScreen extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Disputa 3 amigáveis rápidos para ganhar ritmo, +7 Química e bilheteira extra!',
-                        style: TextStyle(
+                        state.mode == GameMode.jogador
+                            ? 'Disputa 3 amigáveis rápidos para ganhar ritmo competitivo e +7 Química!'
+                            : 'Disputa 3 amigáveis rápidos para ganhar ritmo, +7 Química e bilheteira extra!',
+                        style: const TextStyle(
                             fontSize: 11.5, color: AppColors.inkSecondary),
                       ),
                     ],
@@ -1361,6 +1364,15 @@ class HubScreen extends StatelessWidget {
                     color: AppColors.ink,
                   ),
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  '${MatchScheduleHelper.scheduleForCupRound(epoca: state.epoca, triggerRound: state.jornadaAtual, totalJornadas: state.totalJornadas, faseIndex: state.tacaDistrital!.faseIndex).labelCompleto} • ${state.tacaDistrital!.isHome ? "Em Casa" : "Fora"}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
@@ -1485,6 +1497,12 @@ class HubScreen extends StatelessWidget {
             final home = state.teamById(fixture.homeTeamId);
             final away = state.teamById(fixture.awayTeamId);
             final isDerby = _engine.isDerbyMatch(state, fixture);
+            final sched = MatchScheduleHelper.scheduleForLeagueRound(
+              epoca: state.epoca,
+              jornada: fixture.jornada,
+              totalJornadas: state.totalJornadas,
+              homeTeamId: fixture.homeTeamId,
+            );
             return Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -1500,24 +1518,40 @@ class HubScreen extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        isDerby
-                            ? 'JORNADA ${fixture.jornada} • DÉRBI (2x BILHETEIRA)'
-                            : 'JORNADA ${fixture.jornada}',
-                        style: TextStyle(
-                          color: isDerby ? AppColors.amber : AppColors.green,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
+                      Flexible(
+                        child: Text(
+                          isDerby
+                              ? 'JORNADA ${fixture.jornada} • DÉRBI${state.mode == GameMode.treinador ? " (2x BILHETEIRA)" : ""}'
+                              : 'JORNADA ${fixture.jornada}',
+                          style: TextStyle(
+                            color: isDerby ? AppColors.amber : AppColors.green,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
-                        'Campo: ${home.pitchType.label}',
+                        sched.labelCompleto,
                         style: const TextStyle(
-                          color: AppColors.inkMuted,
+                          color: AppColors.ink,
+                          fontWeight: FontWeight.w700,
                           fontSize: 12,
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      'Campo: ${home.pitchType.label}',
+                      style: const TextStyle(
+                        color: AppColors.inkMuted,
+                        fontSize: 11.5,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Row(

@@ -19,6 +19,7 @@ class CareerState {
   final int epoca;
   final int jornadaAtual;
   final int dinheiro;
+  final int dinheiroTrabalho; // Conta Trabalho / Vida Pessoal separada do Futebol (Modo Jogador)
   final int relacaoDirecao;
   final int relacaoBalneario;
   final int relacaoAdeptos;
@@ -83,6 +84,7 @@ class CareerState {
   final int carreiraDerrotas;
   final int carreiraGolosJogador;
   final int carreiraAssistenciasJogador;
+  final int carreiraCortesJogador;
   final CupRoundState? tacaDistrital;
   final List<TrophyRecord> trofeus;
   final List<PlayerTransferOffer> propostasTransferencia;
@@ -123,6 +125,7 @@ class CareerState {
     this.epoca = 1,
     this.jornadaAtual = 1,
     required this.dinheiro,
+    this.dinheiroTrabalho = 250,
     this.relacaoDirecao = 62,
     this.relacaoBalneario = 65,
     this.relacaoAdeptos = 58,
@@ -187,6 +190,7 @@ class CareerState {
     this.carreiraDerrotas = 0,
     this.carreiraGolosJogador = 0,
     this.carreiraAssistenciasJogador = 0,
+    this.carreiraCortesJogador = 0,
     this.tacaDistrital,
     this.trofeus = const [],
     this.propostasTransferencia = const [],
@@ -330,6 +334,7 @@ class CareerState {
     int? epoca,
     int? jornadaAtual,
     int? dinheiro,
+    int? dinheiroTrabalho,
     int? relacaoDirecao,
     int? relacaoBalneario,
     int? relacaoAdeptos,
@@ -401,6 +406,7 @@ class CareerState {
     int? carreiraDerrotas,
     int? carreiraGolosJogador,
     int? carreiraAssistenciasJogador,
+    int? carreiraCortesJogador,
     CupRoundState? tacaDistrital,
     List<TrophyRecord>? trofeus,
     List<PlayerTransferOffer>? propostasTransferencia,
@@ -442,6 +448,7 @@ class CareerState {
       epoca: epoca ?? this.epoca,
       jornadaAtual: jornadaAtual ?? this.jornadaAtual,
       dinheiro: dinheiro ?? this.dinheiro,
+      dinheiroTrabalho: dinheiroTrabalho ?? this.dinheiroTrabalho,
       relacaoDirecao: (relacaoDirecao ?? this.relacaoDirecao).clamp(0, 100),
       relacaoBalneario: (relacaoBalneario ?? this.relacaoBalneario).clamp(0, 100),
       relacaoAdeptos: (relacaoAdeptos ?? this.relacaoAdeptos).clamp(0, 100),
@@ -529,6 +536,8 @@ class CareerState {
       carreiraGolosJogador: carreiraGolosJogador ?? this.carreiraGolosJogador,
       carreiraAssistenciasJogador:
           carreiraAssistenciasJogador ?? this.carreiraAssistenciasJogador,
+      carreiraCortesJogador:
+          carreiraCortesJogador ?? this.carreiraCortesJogador,
       tacaDistrital: tacaDistrital ?? this.tacaDistrital,
       trofeus: trofeus ?? this.trofeus,
       propostasTransferencia:
@@ -576,6 +585,7 @@ class CareerState {
         'epoca': epoca,
         'jornadaAtual': jornadaAtual,
         'dinheiro': dinheiro,
+        'dinheiroTrabalho': dinheiroTrabalho,
         'relacaoDirecao': relacaoDirecao,
         'relacaoBalneario': relacaoBalneario,
         'relacaoAdeptos': relacaoAdeptos,
@@ -640,6 +650,7 @@ class CareerState {
         'carreiraDerrotas': carreiraDerrotas,
         'carreiraGolosJogador': carreiraGolosJogador,
         'carreiraAssistenciasJogador': carreiraAssistenciasJogador,
+        'carreiraCortesJogador': carreiraCortesJogador,
         'tacaDistrital': tacaDistrital?.toJson(),
         'trofeus': trofeus.map((t) => t.toJson()).toList(),
         'propostasTransferencia':
@@ -682,6 +693,7 @@ class CareerState {
         epoca: json['epoca'] as int? ?? 1,
         jornadaAtual: json['jornadaAtual'] as int? ?? 1,
         dinheiro: json['dinheiro'] as int? ?? 0,
+        dinheiroTrabalho: json['dinheiroTrabalho'] as int? ?? 250,
         relacaoDirecao: json['relacaoDirecao'] as int? ?? 60,
         relacaoBalneario: json['relacaoBalneario'] as int? ?? 60,
         relacaoAdeptos: json['relacaoAdeptos'] as int? ?? 60,
@@ -781,6 +793,7 @@ class CareerState {
         carreiraGolosJogador: json['carreiraGolosJogador'] as int? ?? 0,
         carreiraAssistenciasJogador:
             json['carreiraAssistenciasJogador'] as int? ?? 0,
+        carreiraCortesJogador: json['carreiraCortesJogador'] as int? ?? 0,
         tacaDistrital: json['tacaDistrital'] != null
             ? CupRoundState.fromJson(
                 json['tacaDistrital'] as Map<String, dynamic>)

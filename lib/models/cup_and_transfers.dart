@@ -1,7 +1,9 @@
 import 'player.dart';
 
 class CupRoundState {
-  final int faseIndex; // 0 = Oitavos, 1 = Quartos, 2 = Meias, 3 = Final
+  static const int totalFases = 6;
+
+  final int faseIndex; // 0 = 1.ª Elim., 1 = 2.ª Elim., 2 = Oitavos, 3 = Quartos, 4 = Meias, 5 = Final
   final String opponentTeamId;
   final String opponentTeamName;
   final int opponentStrength;
@@ -21,13 +23,19 @@ class CupRoundState {
     this.campeaoTaca = false,
   });
 
+  bool get isFinal => faseIndex >= totalFases - 1;
+
   String get faseNome {
     switch (faseIndex) {
       case 0:
-        return 'Oitavos de Final';
+        return '1.ª Eliminatória';
       case 1:
-        return 'Quartos de Final';
+        return '2.ª Eliminatória';
       case 2:
+        return 'Oitavos de Final';
+      case 3:
+        return 'Quartos de Final';
+      case 4:
         return 'Meias-Finais';
       default:
         return 'Final da Taça Distrital';

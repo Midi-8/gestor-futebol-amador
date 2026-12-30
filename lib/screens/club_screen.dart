@@ -112,7 +112,7 @@ class _ClubScreenState extends State<ClubScreen> {
                     Text(
                       state.mode == GameMode.treinador
                           ? 'Cofre do Clube'
-                          : 'Saldo Pessoal',
+                          : 'Saldo Futebol',
                       style: const TextStyle(
                         color: AppColors.inkSecondary,
                         fontSize: 12,
@@ -127,9 +127,18 @@ class _ClubScreenState extends State<ClubScreen> {
                       ),
                     ),
                     if (state.mode == GameMode.jogador) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        'Conta Trabalho / Vida: €${state.dinheiroTrabalho}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.ink,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                       const SizedBox(height: 2),
                       Text(
-                        'Salário: €${state.userPlayer?.salarioJogo ?? 220}/mês • Próximo pagamento: J${((state.jornadaAtual - 1) ~/ 4 + 1) * 4}',
+                        'Salário Clube: €${state.userPlayer?.salarioJogo ?? 220}/mês • Próximo pagamento: J${((state.jornadaAtual - 1) ~/ 4 + 1) * 4}',
                         style: const TextStyle(
                           fontSize: 11,
                           color: AppColors.inkSecondary,
@@ -745,56 +754,58 @@ class _ClubScreenState extends State<ClubScreen> {
         ],
         const SizedBox(height: 16),
 
-        // Patrocinadores Locais
-        const Text(
-          'Patrocinadores Distritais',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            color: AppColors.ink,
+        // Patrocinadores Locais do Clube (exclusivo Modo Treinador)
+        if (state.mode == GameMode.treinador) ...[
+          const Text(
+            'Patrocinadores Distritais do Clube',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: AppColors.ink,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        ...DistritalData.patrocinadores.map((sp) {
-          final active = state.patrocinador?.id == sp.id;
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            decoration: BoxDecoration(
-              color: active ? AppColors.greenTint : AppColors.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: active ? AppColors.green : AppColors.border,
-              ),
-            ),
-            child: ListTile(
-              title: Text(
-                sp.nome,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: AppColors.ink,
+          const SizedBox(height: 8),
+          ...DistritalData.patrocinadores.map((sp) {
+            final active = state.patrocinador?.id == sp.id;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: active ? AppColors.greenTint : AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: active ? AppColors.green : AppColors.border,
                 ),
               ),
-              subtitle: Text(
-                '€${sp.valorPorJogo}/jogo • Bónus €${sp.bonusObjetivo} (${sp.descricaoObjetivo})',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.inkSecondary,
+              child: ListTile(
+                title: Text(
+                  sp.nome,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: AppColors.ink,
+                  ),
                 ),
+                subtitle: Text(
+                  '€${sp.valorPorJogo}/jogo • Bónus €${sp.bonusObjetivo} (${sp.descricaoObjetivo})',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+                trailing: active
+                    ? const Chip(
+                        label: Text('Ativo', style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
+                      )
+                    : OutlinedButton(
+                        onPressed: () => widget.onSelectSponsor(sp),
+                        child: const Text('Assinar'),
+                      ),
               ),
-              trailing: active
-                  ? const Chip(
-                      label: Text('Ativo', style: TextStyle(fontSize: 11)),
-                      visualDensity: VisualDensity.compact,
-                    )
-                  : OutlinedButton(
-                      onPressed: () => widget.onSelectSponsor(sp),
-                      child: const Text('Assinar'),
-                    ),
-            ),
-          );
-        }),
-        const SizedBox(height: 16),
+            );
+          }),
+          const SizedBox(height: 16),
+        ],
 
         // Sala de Troféus
         const Text(

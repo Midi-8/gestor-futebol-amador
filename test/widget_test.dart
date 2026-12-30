@@ -7,6 +7,7 @@ import 'package:gestor_futebol/data/distrital_data.dart';
 import 'package:gestor_futebol/data/portugal_afs_data.dart';
 import 'package:gestor_futebol/main.dart';
 import 'package:gestor_futebol/models/career_state.dart';
+import 'package:gestor_futebol/models/cup_and_transfers.dart';
 import 'package:gestor_futebol/models/game_mode.dart';
 import 'package:gestor_futebol/models/match_models.dart';
 import 'package:gestor_futebol/services/dilemma_engine.dart';
@@ -306,14 +307,17 @@ void main() {
     );
     expect(
       paydaySummary.detalhesFinanceiros
-          .any((l) => l.startsWith('Salário Mensal (4J):')),
+          .any((l) => l.startsWith('Salário Mensal Clube (4J):')),
       isTrue,
     );
     expect(
       paydaySummary.detalhesFinanceiros
-          .any((l) => l.startsWith('Custo de Vida Mensal')),
+          .any((l) => l.startsWith('Conta Trabalho')),
       isTrue,
     );
+    // Work money is kept separate from Football money and NO early transfer offers on round 4
+    expect(paydaySummary.nextState.dinheiroTrabalho, isNot(round4.dinheiroTrabalho));
+    expect(paydaySummary.nextState.propostasTransferencia, isEmpty);
     final suspendedPlayer = summary.nextState.userTeam.plantel
         .firstWhere((p) => p.id == firstStarter.id);
     expect(suspendedPlayer.estaSuspenso, isTrue);
@@ -330,12 +334,32 @@ void main() {
     final (afterJob, _) = engine.setPlayerJob(playerCareer, 'armazem');
     expect(afterJob.empregoAtual, 'armazem');
 
-    final (afterSkill, _) = engine.unlockPlayerSkill(
-      afterJob.copyWith(dinheiro: 600),
-      'sangue_frio',
+    // Merit-based special skills unlock via performance (goals/assists/games) + reject offer
+    final meritState = engine.evaluatePlayerSkillUnlocks(
+      afterJob.copyWith(
+        carreiraGolosJogador: 9,
+        carreiraAssistenciasJogador: 6,
+        carreiraJogos: 16,
+      ),
     );
-    expect(afterSkill.habilidadesJogador.contains('sangue_frio'), isTrue);
-    expect(afterSkill.alcunhaDistrital.isNotEmpty, isTrue);
+    expect(meritState.habilidadesJogador.contains('pe_canhao'), isTrue);
+    expect(meritState.habilidadesJogador.contains('mestre_curva'), isTrue);
+    expect(meritState.habilidadesJogador.contains('pulmao_aco'), isTrue);
+    expect(meritState.alcunhaDistrital.isNotEmpty, isTrue);
+
+    final dummyOffer = PlayerTransferOffer(
+      toTeamId: meritState.equipas.last.id,
+      toTeamName: meritState.equipas.last.nome,
+      divisaoNome: meritState.divisao,
+      premioAssinatura: 300,
+      salarioPorJogo: 320,
+    );
+    final (afterReject, _) = engine.rejectPlayerTransferOffer(
+      meritState.copyWith(propostasTransferencia: [dummyOffer]),
+      dummyOffer,
+    );
+    expect(afterReject.propostasTransferencia, isEmpty);
+    expect(afterReject.nivelLealdade, greaterThan(meritState.nivelLealdade));
   });
 
   test('SaveService verifies checksum, recovers from backup, and engine sanitizes inputs',
@@ -675,7 +699,11 @@ void main() {
     final (afterRenew, _) = engine.renewPlayerContract(afterLoan, firstPid);
     expect(
       afterRenew.userTeam.plantel.firstWhere((p) => p.id == firstPid).contratoEpocas,
-      greaterThan(afterLoan.userTeam.plantel.first.contratoEpocas),
+      1,
+    );
+    expect(
+      afterRenew.userTeam.plantel.firstWhere((p) => p.id == firstPid).moral,
+      greaterThanOrEqualTo(afterLoan.userTeam.plantel.first.moral),
     );
 
     final gala = GameEngine.buildSeasonGalaAwards(afterRenew);
@@ -694,5 +722,80 @@ void main() {
     final challenge = engine.createChallengeCareer(ChallengesData.scenarios.first);
     expect(challenge.desafioAtivoId, 'missao_salvacao');
     expect(challenge.jornadaAtual, greaterThan(1));
+
+    // Jan 31 registration cutoff blocks signings and loans after deadline round
+    final afterJan31 = afterRenew.copyWith(
+      jornadaAtual: GameEngine.registrationDeadlineRound(afterRenew) + 1,
+    );
+    expect(GameEngine.isRegistrationWindowOpen(afterJan31), isFalse);
+    final (_, loanClosedMsg) = engine.loanNationalPlayer(afterJan31);
+    expect(loanClosedMsg.contains('31 de Janeiro'), isTrue);
+    final marketList = engine.generateMarketListings(afterJan31);
+    if (marketList.isNotEmpty) {
+      final (_, signClosedMsg) = engine.signPlayer(afterJan31, marketList.first);
+      expect(signClosedMsg.contains('31 de Janeiro'), isTrue);
+    }
+
+    // 6-round Taça Distrital & realistic MatchScheduleHelper
+    final cupRounds = GameEngine.cupTriggerRounds(afterRenew.totalJornadas);
+    expect(cupRounds.length, CupRoundState.totalFases);
+    expect(afterRenew.tacaDistrital?.faseNome, '1.ª Eliminatória');
+    var cupState = afterRenew.copyWith(
+      tacaDistrital: afterRenew.tacaDistrital!.copyWith(eliminatoriaPendente: true),
+    );
+    for (int f = 0; f < CupRoundState.totalFases; f++) {
+      cupState = engine.finalizeCupMatch(
+        state: cupState.copyWith(
+          tacaDistrital: cupState.tacaDistrital!.copyWith(eliminatoriaPendente: true),
+        ),
+        won: true,
+        userGoals: 2,
+        oppGoals: 1,
+        matchRating: 7.5,
+      );
+    }
+    expect(cupState.tacaDistrital?.campeaoTaca, isTrue);
+    expect(cupState.tacaPortugalPendente, isTrue);
+
+    final leagueSched = MatchScheduleHelper.scheduleForLeagueRound(
+      epoca: 1,
+      jornada: 1,
+      totalJornadas: 30,
+      homeTeamId: 'af_porto_padroense',
+    );
+    expect(leagueSched.labelCompleto.contains(':'), isTrue);
+    final cupFinalSched = MatchScheduleHelper.scheduleForCupRound(
+      epoca: 1,
+      triggerRound: 27,
+      totalJornadas: 30,
+      faseIndex: 5,
+    );
+    expect(cupFinalSched.diaSemana, 'Dom');
+    expect(cupFinalSched.hora, '16:00');
+
+    // Defender tackles tracking & muralha merit unlock via 25 cortes
+    final defCareer = engine.createNewCareer(
+      mode: GameMode.jogador,
+      name: 'Central Raça',
+      associacaoId: afPorto.id,
+      divisaoId: ligaPro.id,
+      serieId: ligaPro.series.first.id,
+      selectedTeamId: 'af_porto_padroense',
+      playerPosition: PlayerPosition.def,
+    );
+    final defFx = defCareer.proximoJogoUsuario!;
+    final defRes = engine.finalizeRound(
+      state: defCareer.copyWith(carreiraCortesJogador: 22),
+      userFixture: defFx,
+      homeGoals: 1,
+      awayGoals: 0,
+      userPlayerGoals: 0,
+      userPlayerAssists: 0,
+      userPlayerTackles: 4,
+      matchRating: 7.8,
+    );
+    expect(defRes.nextState.carreiraCortesJogador, 26);
+    expect(defRes.nextState.userPlayer?.cortes, 4);
+    expect(defRes.nextState.habilidadesJogador.contains('muralha'), isTrue);
   });
 }
