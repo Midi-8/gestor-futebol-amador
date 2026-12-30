@@ -270,6 +270,15 @@ void main() {
     );
 
     // Player promise grants immediate monthly salary raise (no lump sum cash)
+    // and differs by field position (GR vs DEF vs MED vs AVA)
+    expect(
+      GameEngine.playerPromiseInfo(PlayerPosition.gr, 'meta_estrela').shortTitle,
+      isNot(GameEngine.playerPromiseInfo(PlayerPosition.ava, 'meta_estrela').shortTitle),
+    );
+    expect(
+      GameEngine.playerPromiseInfo(PlayerPosition.def, 'meta_estrela').shortTitle,
+      isNot(GameEngine.playerPromiseInfo(PlayerPosition.med, 'meta_estrela').shortTitle),
+    );
     final startPlayerMoney = playerCareer.dinheiro;
     final startSalary = playerCareer.userPlayer!.salarioJogo;
     final (afterPlayerPromise, _) =

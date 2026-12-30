@@ -67,13 +67,11 @@ class HubScreen extends StatelessWidget {
   });
 
   String _promiseLabel(String key) {
+    if (state.mode == GameMode.jogador && key.startsWith('meta_')) {
+      final pos = state.userPlayer?.posicao ?? PlayerPosition.ava;
+      return 'Meta: ${GameEngine.playerPromiseInfo(pos, key).shortTitle}';
+    }
     switch (key) {
-      case 'meta_estrela':
-        return 'Meta: Estrela da Liga (12+ G/A)';
-      case 'meta_titular':
-        return 'Meta: Titular Indiscutível';
-      case 'meta_equipa':
-        return 'Meta: Compromisso Total';
       case 'titulo':
         return 'Promessa: Título';
       case 'subida':
@@ -574,14 +572,18 @@ class HubScreen extends StatelessWidget {
                           children: [
                             Text(
                               state.mode == GameMode.jogador
-                                  ? 'Estrela (12+ G/A)'
+                                  ? GameEngine.playerPromiseInfo(
+                                          state.userPlayer?.posicao ??
+                                              PlayerPosition.ava,
+                                          'meta_estrela')
+                                      .shortTitle
                                   : 'Título',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.amber,
                                 fontSize:
-                                    state.mode == GameMode.jogador ? 11.5 : 12.5,
+                                    state.mode == GameMode.jogador ? 11 : 12.5,
                               ),
                             ),
                             Text(
@@ -614,14 +616,18 @@ class HubScreen extends StatelessWidget {
                           children: [
                             Text(
                               state.mode == GameMode.jogador
-                                  ? 'Titular (6+ G/A)'
+                                  ? GameEngine.playerPromiseInfo(
+                                          state.userPlayer?.posicao ??
+                                              PlayerPosition.ava,
+                                          'meta_titular')
+                                      .shortTitle
                                   : 'Top 3',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.green,
                                 fontSize:
-                                    state.mode == GameMode.jogador ? 11.5 : 12.5,
+                                    state.mode == GameMode.jogador ? 11 : 12.5,
                               ),
                             ),
                             Text(
@@ -655,14 +661,18 @@ class HubScreen extends StatelessWidget {
                           children: [
                             Text(
                               state.mode == GameMode.jogador
-                                  ? 'Compromisso'
+                                  ? GameEngine.playerPromiseInfo(
+                                          state.userPlayer?.posicao ??
+                                              PlayerPosition.ava,
+                                          'meta_equipa')
+                                      .shortTitle
                                   : 'Manutenção',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.blue,
                                 fontSize:
-                                    state.mode == GameMode.jogador ? 11.5 : 12,
+                                    state.mode == GameMode.jogador ? 11 : 12,
                               ),
                             ),
                             Text(

@@ -1614,6 +1614,7 @@ class _MatchScreenState extends State<MatchScreen> {
                     final ug = _userIsHome ? _homeGoals : _awayGoals;
                     final og = _userIsHome ? _awayGoals : _homeGoals;
                     final leading = ug > og;
+                    final isPlayer = widget.state.mode == GameMode.jogador;
                     return Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -1624,14 +1625,16 @@ class _MatchScreenState extends State<MatchScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(Icons.flash_on,
+                              const Icon(Icons.flash_on,
                                   color: AppColors.amber, size: 18),
-                              SizedBox(width: 6),
+                              const SizedBox(width: 6),
                               Text(
-                                'MOMENTO CRÍTICO (68\')',
-                                style: TextStyle(
+                                isPlayer
+                                    ? 'MOMENTO CRÍTICO (68\') — EM CAMPO'
+                                    : 'MOMENTO CRÍTICO (68\')',
+                                style: const TextStyle(
                                   color: AppColors.amber,
                                   fontWeight: FontWeight.w900,
                                   fontSize: 13,
@@ -1641,48 +1644,104 @@ class _MatchScreenState extends State<MatchScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            leading
-                                ? 'Estás a vencer ($ug-$og) mas o adversário aperta! Qual é o teu plano para os últimos 20 minutos?'
-                                : 'Faltam 20 minutos ($ug-$og)! Como queres mexer com o destino do jogo?',
+                            isPlayer
+                                ? (leading
+                                    ? 'Estás a vencer ($ug-$og) e as pernas começam a pesar! Como vais jogar os últimos 20 minutos?'
+                                    : 'Faltam 20 minutos ($ug-$og)! Vais assumir o jogo ou guardar energia para um lance decisivo?')
+                                : (leading
+                                    ? 'Estás a vencer ($ug-$og) mas o adversário aperta! Qual é o teu plano para os últimos 20 minutos?'
+                                    : 'Faltam 20 minutos ($ug-$og)! Como queres mexer com o destino do jogo?'),
                             style: const TextStyle(
                               color: AppColors.inkSecondary,
                               fontSize: 13,
                             ),
                           ),
                           const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton(
-                              onPressed: () => _chooseCriticalDecision(
-                                leading
-                                    ? 'Fechar tudo atrás e segurar os 3 pontos!'
-                                    : 'Tudo ao ataque! Central sobe para a área!',
-                                leading ? 3 : 5,
-                                leading
-                                    ? TacticStyle.defensiva
-                                    : TacticStyle.ofensiva,
-                              ),
-                              child: Text(
-                                leading
-                                    ? 'Fechar linhas e segurar vantagem'
-                                    : 'Lançar tudo no ataque (Risco Total)',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton(
-                              onPressed: () => _chooseCriticalDecision(
-                                'Jogar com cabeça fria e explorar contra-ataques cirúrgicos.',
-                                3,
-                                TacticStyle.equilibrada,
-                              ),
-                              child: const Text(
-                                'Controlar ritmo e apostar no contra-ataque',
+                          if (isPlayer) ...[
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton(
+                                onPressed: () {
+                                  if (!leading) {
+                                    _onPitch = _onPitch
+                                        .map((p) => p.id == widget.state.userPlayerId
+                                            ? p.copyWith(energia: p.energia - 6)
+                                            : p)
+                                        .toList();
+                                  } else {
+                                    _rating = (_rating + 0.2).clamp(4.0, 10.0);
+                                  }
+                                  _chooseCriticalDecision(
+                                    leading
+                                        ? 'Recuaste para ajudar a defesa e fechar espaços (+3 solidez)!'
+                                        : 'Assumiste o jogo e pediste a bola em todos os ataques (+5 impacto, -6 energia)!',
+                                    leading ? 3 : 5,
+                                    null,
+                                  );
+                                },
+                                child: Text(
+                                  leading
+                                      ? 'Recuar e ajudar a segurar a vantagem'
+                                      : 'Assumir o jogo e dar tudo (-6 energia)',
+                                ),
                               ),
                             ),
-                          ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton(
+                                onPressed: () {
+                                  _onPitch = _onPitch
+                                      .map((p) => p.id == widget.state.userPlayerId
+                                          ? p.copyWith(energia: p.energia + 6)
+                                          : p)
+                                      .toList();
+                                  _chooseCriticalDecision(
+                                    'Geriste o esforço para chegar fresco aos últimos minutos (+6 energia, +3 foco).',
+                                    3,
+                                    null,
+                                  );
+                                },
+                                child: const Text(
+                                  'Gerir fôlego para um sprint final (+6 energia)',
+                                ),
+                              ),
+                            ),
+                          ] else ...[
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton(
+                                onPressed: () => _chooseCriticalDecision(
+                                  leading
+                                      ? 'Fechar tudo atrás e segurar os 3 pontos!'
+                                      : 'Tudo ao ataque! Central sobe para a área!',
+                                  leading ? 3 : 5,
+                                  leading
+                                      ? TacticStyle.defensiva
+                                      : TacticStyle.ofensiva,
+                                ),
+                                child: Text(
+                                  leading
+                                      ? 'Fechar linhas e segurar vantagem'
+                                      : 'Lançar tudo no ataque (Risco Total)',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton(
+                                onPressed: () => _chooseCriticalDecision(
+                                  'Jogar com cabeça fria e explorar contra-ataques cirúrgicos.',
+                                  3,
+                                  TacticStyle.equilibrada,
+                                ),
+                                child: const Text(
+                                  'Controlar ritmo e apostar no contra-ataque',
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     );
@@ -1690,79 +1749,151 @@ class _MatchScreenState extends State<MatchScreen> {
                   const SizedBox(height: 14),
                 ],
 
-                // Palestra ao Intervalo
+                // Palestra ao Intervalo (Treinador) / Foco do Jogador (Jogador)
                 if (_pausedForHalfTime) ...[
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.amber, width: 1.5),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.timer_outlined,
-                                color: AppColors.amber, size: 18),
-                            SizedBox(width: 6),
-                            Text(
-                              'INTERVALO — DECISÃO NO BALNEÁRIO',
-                              style: TextStyle(
-                                color: AppColors.amber,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
+                  Builder(builder: (context) {
+                    final isPlayer = widget.state.mode == GameMode.jogador;
+                    return Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.amber, width: 1.5),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.timer_outlined,
+                                  color: AppColors.amber, size: 18),
+                              const SizedBox(width: 6),
+                              Text(
+                                isPlayer
+                                    ? 'INTERVALO — A TUA POSTURA'
+                                    : 'INTERVALO — DECISÃO NO BALNEÁRIO',
+                                style: const TextStyle(
+                                  color: AppColors.amber,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            isPlayer
+                                ? 'O mister terminou a palestra. Como vais abordar a segunda parte em campo?'
+                                : 'Como queres abordar a segunda parte?',
+                            style: const TextStyle(
+                                color: AppColors.inkSecondary, fontSize: 13),
+                          ),
+                          const SizedBox(height: 12),
+                          if (isPlayer) ...[
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  _onPitch = _onPitch
+                                      .map((p) => p.id == widget.state.userPlayerId
+                                          ? p.copyWith(energia: p.energia - 8)
+                                          : p)
+                                      .toList();
+                                  _chooseHalfTimeTalk(
+                                    'Entrar a matar! Pediste a bola em todos os lances (+5 rendimento, -8 energia).',
+                                    5,
+                                  );
+                                },
+                                icon: const Icon(
+                                    Icons.local_fire_department_outlined,
+                                    size: 18),
+                                label: const Text(
+                                    'Dar tudo e pedir a bola (+5, -8 energia)'),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  _onPitch = _onPitch
+                                      .map((p) => p.id == widget.state.userPlayerId
+                                          ? p.copyWith(energia: p.energia + 12)
+                                          : p)
+                                      .toList();
+                                  _chooseHalfTimeTalk(
+                                    'Hidrataste bem e geriste o esforço (+12 energia, +2 foco).',
+                                    2,
+                                  );
+                                },
+                                icon: const Icon(Icons.water_drop_outlined,
+                                    size: 18),
+                                label: const Text(
+                                    'Recuperar fôlego e gerir esforço (+12 energia)'),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  _rating = (_rating + 0.3).clamp(4.0, 10.0);
+                                  _chooseHalfTimeTalk(
+                                    'Focaste-te em combinar com os colegas e ajudar na pressão (+4 equipa, +0.3 nota).',
+                                    4,
+                                  );
+                                },
+                                icon: const Icon(Icons.groups_outlined, size: 18),
+                                label: const Text(
+                                    'Jogar para a equipa e combinar (+0.3 nota)'),
+                              ),
+                            ),
+                          ] else ...[
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _chooseHalfTimeTalk(
+                                  'Motivar com confiança! (+4 moral na 2.ª parte)',
+                                  4,
+                                ),
+                                icon: const Icon(
+                                    Icons.local_fire_department_outlined,
+                                    size: 18),
+                                label: const Text('Motivar e pedir raça'),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _chooseHalfTimeTalk(
+                                  'Ajuste tático sereno (+3 organização)',
+                                  3,
+                                ),
+                                icon: const Icon(Icons.assignment_outlined,
+                                    size: 18),
+                                label:
+                                    const Text('Corrigir posicionamento tático'),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _chooseHalfTimeTalk(
+                                  'Dar um raspanete duro! (Alto risco)',
+                                  _rng.nextBool() ? 6 : -3,
+                                ),
+                                icon:
+                                    const Icon(Icons.campaign_outlined, size: 18),
+                                label: const Text('Raspanete forte no balneário'),
                               ),
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Como queres abordar a segunda parte?',
-                          style: TextStyle(
-                              color: AppColors.inkSecondary, fontSize: 13),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () => _chooseHalfTimeTalk(
-                              'Motivar com confiança! (+4 moral na 2.ª parte)',
-                              4,
-                            ),
-                            icon: const Icon(Icons.local_fire_department_outlined,
-                                size: 18),
-                            label: const Text('Motivar e pedir raça'),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () => _chooseHalfTimeTalk(
-                              'Ajuste tático sereno (+3 organização)',
-                              3,
-                            ),
-                            icon: const Icon(Icons.assignment_outlined, size: 18),
-                            label: const Text('Corrigir posicionamento tático'),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () => _chooseHalfTimeTalk(
-                              'Dar um raspanete duro! (Alto risco)',
-                              _rng.nextBool() ? 6 : -3,
-                            ),
-                            icon: const Icon(Icons.campaign_outlined, size: 18),
-                            label: const Text('Raspanete forte no balneário'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                        ],
+                      ),
+                    );
+                  }),
                   const SizedBox(height: 14),
                 ],
 

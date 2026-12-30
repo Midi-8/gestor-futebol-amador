@@ -722,29 +722,117 @@ class GameEngine {
     );
   }
 
+  /// Metas individuais diferenciadas por posição do campo (Modo Jogador)
+  static ({String shortTitle, String fullLabel, int raise, int fansDelta})
+      playerPromiseInfo(PlayerPosition pos, String promiseKey) {
+    switch (pos) {
+      case PlayerPosition.gr:
+        switch (promiseKey) {
+          case 'meta_estrela':
+            return (
+              shortTitle: 'Muralha (Top 3 Def.)',
+              fullLabel: 'Muralha da Liga (Top 3 melhor defesa)',
+              raise: 140,
+              fansDelta: 10,
+            );
+          case 'meta_titular':
+            return (
+              shortTitle: 'Dono da Baliza',
+              fullLabel: 'Dono da Baliza (14+ jogos e defesa sólida)',
+              raise: 80,
+              fansDelta: 6,
+            );
+          default:
+            return (
+              shortTitle: 'Seguro na Baliza',
+              fullLabel: 'Seguro na Baliza (10+ jogos sem descer)',
+              raise: 40,
+              fansDelta: 2,
+            );
+        }
+      case PlayerPosition.def:
+        switch (promiseKey) {
+          case 'meta_estrela':
+            return (
+              shortTitle: 'Patrão da Defesa',
+              fullLabel: 'Patrão da Defesa (Top 3 defesa + 3 G/A)',
+              raise: 140,
+              fansDelta: 10,
+            );
+          case 'meta_titular':
+            return (
+              shortTitle: 'Xerife Titular',
+              fullLabel: 'Xerife Titular (14+ jogos na metade superior)',
+              raise: 80,
+              fansDelta: 6,
+            );
+          default:
+            return (
+              shortTitle: 'Raça Defensiva',
+              fullLabel: 'Raça Defensiva (10+ jogos sem descer)',
+              raise: 40,
+              fansDelta: 2,
+            );
+        }
+      case PlayerPosition.med:
+        switch (promiseKey) {
+          case 'meta_estrela':
+            return (
+              shortTitle: 'Maestro (8+ G/A)',
+              fullLabel: 'Maestro da Série (8+ G/A e 4+ assistências)',
+              raise: 140,
+              fansDelta: 10,
+            );
+          case 'meta_titular':
+            return (
+              shortTitle: 'Motor (5+ G/A)',
+              fullLabel: 'Motor da Equipa (5+ G/A ou Top 6)',
+              raise: 80,
+              fansDelta: 6,
+            );
+          default:
+            return (
+              shortTitle: 'Pulmão do Meio',
+              fullLabel: 'Pulmão do Meio (10+ jogos sem descer)',
+              raise: 40,
+              fansDelta: 2,
+            );
+        }
+      case PlayerPosition.ava:
+        switch (promiseKey) {
+          case 'meta_estrela':
+            return (
+              shortTitle: 'Matador (12+ G/A)',
+              fullLabel: 'Matador da Liga (12+ G/A ou 10+ golos)',
+              raise: 140,
+              fansDelta: 10,
+            );
+          case 'meta_titular':
+            return (
+              shortTitle: 'Goleador (6+ G/A)',
+              fullLabel: 'Goleador Regular (6+ golos/assistências)',
+              raise: 80,
+              fansDelta: 6,
+            );
+          default:
+            return (
+              shortTitle: 'Frente de Ataque',
+              fullLabel: 'Frente de Ataque (3+ golos e manutenção)',
+              raise: 40,
+              fansDelta: 2,
+            );
+        }
+    }
+  }
+
   (CareerState, String) setSeasonPromise(CareerState state, String promiseKey) {
     final isPlayer = state.mode == GameMode.jogador;
     if (isPlayer) {
-      int salaryRaise;
-      int fansDelta;
-      String label;
-      switch (promiseKey) {
-        case 'meta_estrela':
-          salaryRaise = 140;
-          fansDelta = 10;
-          label = 'Estrela da Liga (12+ Golos/Assist.)';
-          break;
-        case 'meta_titular':
-          salaryRaise = 80;
-          fansDelta = 6;
-          label = 'Titular Indiscutível (6+ G/A ou Top 6)';
-          break;
-        default:
-          salaryRaise = 40;
-          fansDelta = 2;
-          label = 'Compromisso Total (10+ jogos sem descer)';
-          break;
-      }
+      final pos = state.userPlayer?.posicao ?? PlayerPosition.ava;
+      final info = playerPromiseInfo(pos, promiseKey);
+      final salaryRaise = info.raise;
+      final fansDelta = info.fansDelta;
+      final label = info.fullLabel;
 
       int newSalary = 220 + salaryRaise;
       final updatedTeams = state.equipas.map((team) {
@@ -2155,21 +2243,59 @@ class GameEngine {
       epocaTerminada: seasonFinished,
     );
 
-    // Avaliar Promessa à Direção / Meta Pessoal no fim da época
+    // Avaliar Promessa à Direção / Meta Pessoal (por posição) no fim da época
     if (seasonFinished && provisionalState.promessaEpoca != null) {
       final pos = provisionalState.posicaoAtual;
       final p = provisionalState.promessaEpoca!;
       final up = provisionalState.userPlayer;
-      final ga = (up?.golos ?? 0) + (up?.assistencias ?? 0);
+      final playerPos = up?.posicao ?? PlayerPosition.ava;
+      final goals = up?.golos ?? 0;
+      final assists = up?.assistencias ?? 0;
+      final ga = goals + assists;
       final apps = up?.jogos ?? 0;
-      final kept = (p == 'meta_estrela' && ga >= 12) ||
-          (p == 'meta_titular' && (ga >= 6 || (apps >= 15 && pos <= 6))) ||
-          (p == 'meta_equipa' &&
-              apps >= 10 &&
-              pos <= provisionalState.equipas.length - 2) ||
+      final safePos = pos <= provisionalState.equipas.length - 2;
+      final defRank = (List<Team>.from(provisionalState.equipas)
+            ..sort((a, b) => a.golosSofridos.compareTo(b.golosSofridos)))
+          .indexWhere((t) => t.id == provisionalState.userTeamId) +
+          1;
+      final avgConceded = provisionalState.userTeam.jogos > 0
+          ? provisionalState.userTeam.golosSofridos /
+              provisionalState.userTeam.jogos
+          : 2.0;
+
+      bool playerKept = false;
+      if (state.mode == GameMode.jogador) {
+        switch (playerPos) {
+          case PlayerPosition.gr:
+            playerKept = (p == 'meta_estrela' &&
+                    (defRank <= 3 || avgConceded <= 1.0)) ||
+                (p == 'meta_titular' && apps >= 14 && avgConceded <= 1.35) ||
+                (p == 'meta_equipa' && apps >= 10 && safePos);
+            break;
+          case PlayerPosition.def:
+            playerKept = (p == 'meta_estrela' && defRank <= 3 && ga >= 3) ||
+                (p == 'meta_titular' &&
+                    apps >= 14 &&
+                    pos <= (provisionalState.equipas.length / 2).ceil()) ||
+                (p == 'meta_equipa' && apps >= 10 && safePos);
+            break;
+          case PlayerPosition.med:
+            playerKept = (p == 'meta_estrela' && ga >= 8 && assists >= 4) ||
+                (p == 'meta_titular' && (ga >= 5 || (apps >= 15 && pos <= 6))) ||
+                (p == 'meta_equipa' && apps >= 10 && safePos);
+            break;
+          case PlayerPosition.ava:
+            playerKept = (p == 'meta_estrela' && (ga >= 12 || goals >= 10)) ||
+                (p == 'meta_titular' && ga >= 6) ||
+                (p == 'meta_equipa' && goals >= 3 && apps >= 10 && safePos);
+            break;
+        }
+      }
+
+      final kept = playerKept ||
           (p == 'titulo' && pos == 1) ||
           (p == 'subida' && pos <= 3) ||
-          (p == 'manutencao' && pos <= provisionalState.equipas.length - 2);
+          (p == 'manutencao' && safePos);
       final isPlayer = state.mode == GameMode.jogador;
       provisionalState = provisionalState.copyWith(
         dinheiro: provisionalState.dinheiro + (kept ? (isPlayer ? 400 : 500) : 0),
