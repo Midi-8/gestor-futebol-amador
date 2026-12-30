@@ -1,11 +1,11 @@
 {
-    "name": "Distrital FC",
-    "short_name": "Distrital FC",
+    "name": "Raça Distrital",
+    "short_name": "Raça Distrital",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#F8FAFC",
     "theme_color": "#15803D",
-    "description": "Distrital FC — Mini FM & Estilo NSS no Futebol Distrital Português.",
+    "description": "Raça Distrital — Mini FM & Estilo NSS no Futebol Distrital Português.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

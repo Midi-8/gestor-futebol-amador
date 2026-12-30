@@ -11,6 +11,8 @@ class MarketScreen extends StatelessWidget {
   final ValueChanged<MarketListing> onSignPlayer;
   final ValueChanged<String> onRenewContract;
   final ValueChanged<PlayerTransferOffer> onAcceptOffer;
+  final ValueChanged<PlayerTransferOffer> onNegotiateOffer;
+  final VoidCallback onLoanNationalPlayer;
   final ValueChanged<ManagerJobOffer> onAcceptManagerOffer;
 
   const MarketScreen({
@@ -20,6 +22,8 @@ class MarketScreen extends StatelessWidget {
     required this.onSignPlayer,
     required this.onRenewContract,
     required this.onAcceptOffer,
+    required this.onNegotiateOffer,
+    required this.onLoanNationalPlayer,
     required this.onAcceptManagerOffer,
   });
 
@@ -133,19 +137,35 @@ class MarketScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () => onAcceptOffer(o),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.green,
-                          foregroundColor: Colors.white,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => onNegotiateOffer(o),
+                            child: const Text(
+                              'Negociar +20%',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
                         ),
-                        child: const Text(
-                          'ACEITAR TRANSFERÊNCIA',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () => onAcceptOffer(o),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.green,
+                              foregroundColor: Colors.white,
+                            ),
+                            child: const Text(
+                              'ACEITAR',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ),
@@ -173,6 +193,18 @@ class MarketScreen extends StatelessWidget {
               ),
             ),
             const Spacer(),
+            OutlinedButton.icon(
+              onPressed: onLoanNationalPlayer,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.swap_horiz, size: 15),
+              label: const Text(
+                'Empréstimo (€220)',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(width: 8),
             Text(
               'Saldo: €${state.dinheiro}',
               style: const TextStyle(

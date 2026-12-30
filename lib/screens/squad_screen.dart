@@ -20,6 +20,7 @@ class SquadScreen extends StatefulWidget {
   final ValueChanged<String> onUnlockSkill;
   final ValueChanged<String> onBuyItem;
   final ValueChanged<String> onRenewContract;
+  final ValueChanged<String> onSetAttackPartner;
 
   const SquadScreen({
     super.key,
@@ -36,6 +37,7 @@ class SquadScreen extends StatefulWidget {
     required this.onUnlockSkill,
     required this.onBuyItem,
     required this.onRenewContract,
+    required this.onSetAttackPartner,
   });
 
   @override
@@ -82,8 +84,110 @@ class _SquadScreenState extends State<SquadScreen> {
       physics: _isDraggingPitch ? const NeverScrollableScrollPhysics() : null,
       padding: const EdgeInsets.all(16),
       children: [
+        // Barra de Química / Entrosamento do Onze
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.hub_outlined, size: 18, color: AppColors.green),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'QUÍMICA DO ONZE',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.ink,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${state.quimicaOnze}/100',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.green,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: state.quimicaOnze / 100,
+                        minHeight: 6,
+                        backgroundColor: AppColors.surfaceMuted,
+                        valueColor:
+                            const AlwaysStoppedAnimation(AppColors.green),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
         if (state.mode == GameMode.jogador && userPlayer != null) ...[
           _UserPlayerCard(player: userPlayer, dinheiro: state.dinheiro),
+          const SizedBox(height: 10),
+          // Parceiro de Ataque / Química no Balneário
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'PARCEIRO DE ATAQUE / TABELAS',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.ink,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: team.plantel
+                      .where((p) =>
+                          p.id != userPlayer.id &&
+                          p.posicao != PlayerPosition.gr)
+                      .take(4)
+                      .map((mate) {
+                    final sel = state.parceiroAtaqueId == mate.id;
+                    return ChoiceChip(
+                      label: Text(
+                        '${mate.nome} (${mate.posicao.shortLabel})',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      selected: sel,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => widget.onSetAttackPartner(mate.id),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 14),
           const Text(
             'Evolução & Equipamento',

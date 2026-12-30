@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../data/challenges_data.dart';
 import '../models/career_state.dart';
+import '../services/game_engine.dart';
 import '../services/save_service.dart';
 import '../theme/app_theme.dart';
 import 'game_shell_screen.dart';
@@ -137,6 +139,96 @@ class _TitleScreenState extends State<TitleScreen> {
     }
   }
 
+  Future<void> _openChallengesDialog() async {
+    final slot = _firstEmptySlot;
+    final chosen = await showDialog<ChallengeScenario>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Modo Desafios (Missões Rápidas)'),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: ChallengesData.scenarios.map((s) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.titulo,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 14,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        s.subtitulo,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.green,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        s.objetivo,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.inkSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () => Navigator.of(ctx).pop(s),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          child: const Text('Jogar Desafio'),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    final engine = GameEngine();
+    final created = engine.createChallengeCareer(chosen);
+    await _saveService.saveCareer(created, slot: slot);
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => GameShellScreen(
+          initialState: created,
+          slotIndex: slot,
+        ),
+      ),
+    );
+    _loadSlots();
+  }
+
   Future<void> _openImportDialog() async {
     final controller = TextEditingController();
     final targetSlot = _firstEmptySlot;
@@ -219,28 +311,34 @@ class _TitleScreenState extends State<TitleScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(18),
+                    width: double.infinity,
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.greenSoft,
-                      border: Border.all(
-                        color: AppColors.green,
-                        width: 2,
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.border, width: 1.2),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x14000000),
+                          blurRadius: 16,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(17),
+                      child: Image.asset(
+                        'assets/icon/logo_banner.webp',
+                        fit: BoxFit.cover,
                       ),
                     ),
-                    child: const Icon(
-                      Icons.sports_soccer,
-                      size: 52,
-                      color: AppColors.green,
-                    ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 14),
                   const Text(
-                    'DISTRITAL FC',
+                    'RAÇA DISTRITAL',
                     style: TextStyle(
-                      fontSize: 30,
+                      fontSize: 22,
                       fontWeight: FontWeight.w900,
-                      letterSpacing: 1.8,
+                      letterSpacing: 1.6,
                       color: AppColors.ink,
                     ),
                   ),
@@ -308,6 +406,30 @@ class _TitleScreenState extends State<TitleScreen> {
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
+                        onPressed: _openChallengesDialog,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.green,
+                          backgroundColor: AppColors.surface,
+                          side: const BorderSide(color: AppColors.green),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: const Icon(Icons.flag_outlined, size: 18),
+                        label: const Text(
+                          'MODO DESAFIOS (MISSÕES)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
                         onPressed: _openImportDialog,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.ink,
@@ -337,8 +459,8 @@ class _TitleScreenState extends State<TitleScreen> {
                     children: [
                       _FeaturePill(label: '3 Slots Offline'),
                       _FeaturePill(label: '22 Associações'),
-                      _FeaturePill(label: '8 Mini-Jogos 2D'),
-                      _FeaturePill(label: 'Backup Portátil'),
+                      _FeaturePill(label: '12 Mini-Jogos 2D'),
+                      _FeaturePill(label: 'Modo Desafios'),
                     ],
                   ),
                 ],

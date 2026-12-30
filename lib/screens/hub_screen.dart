@@ -9,6 +9,7 @@ import '../services/game_engine.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dilemma_card.dart';
 import '../widgets/newspaper_frontpage_dialog.dart';
+import '../widgets/season_gala_dialog.dart';
 import '../widgets/status_bars.dart';
 
 class HubScreen extends StatelessWidget {
@@ -35,6 +36,8 @@ class HubScreen extends StatelessWidget {
   final ValueChanged<String> onPromiseBicho;
   final VoidCallback onOpenSquad;
   final VoidCallback onRetireToManager;
+  final VoidCallback onPlayPreSeason;
+  final VoidCallback onPlayTacaRegioes;
 
   const HubScreen({
     super.key,
@@ -59,6 +62,8 @@ class HubScreen extends StatelessWidget {
     required this.onPromiseBicho,
     required this.onOpenSquad,
     required this.onRetireToManager,
+    required this.onPlayPreSeason,
+    required this.onPlayTacaRegioes,
   });
 
   String _promiseLabel(String key) {
@@ -796,6 +801,192 @@ class HubScreen extends StatelessWidget {
                   ],
                 ),
               ],
+            ),
+          ),
+        ],
+
+        // Banner de Modo Desafios / Missão Rápida ativa
+        if (state.desafioAtivoId != null) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: state.desafioConcluido ? AppColors.greenSoft : AppColors.ink,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.green, width: 1.5),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  state.desafioConcluido ? Icons.verified : Icons.flag,
+                  color: state.desafioConcluido
+                      ? AppColors.green
+                      : const Color(0xFF4ADE80),
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        state.desafioConcluido
+                            ? 'DESAFIO CONCLUÍDO: ${state.desafioTitulo ?? ""}'
+                            : 'DESAFIO ATIVO: ${state.desafioTitulo ?? ""}',
+                        style: TextStyle(
+                          color: state.desafioConcluido
+                              ? AppColors.green
+                              : Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                        ),
+                      ),
+                      Text(
+                        state.desafioObjetivo ?? '',
+                        style: TextStyle(
+                          color: state.desafioConcluido
+                              ? AppColors.inkSecondary
+                              : Colors.white70,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Torneio de Pré-Época (Festas da Vila — disponível na Jornada 1)
+        if (!state.epocaTerminada &&
+            state.jornadaAtual == 1 &&
+            !state.preEpocaFeita) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: AppColors.greenTint,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.green),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.wb_sunny_outlined,
+                    color: AppColors.green, size: 22),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'TORNEIO DE PRÉ-ÉPOCA (FESTAS DA VILA)',
+                        style: TextStyle(
+                          color: AppColors.green,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                      Text(
+                        'Disputa 3 amigáveis rápidos para ganhar ritmo, +7 Química e bilheteira extra!',
+                        style: TextStyle(
+                            fontSize: 11.5, color: AppColors.inkSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () {
+                    FeedbackService.tap();
+                    onPlayPreSeason();
+                  },
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('Jogar',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Convocatória Seleção da Associação (Taça das Regiões)
+        if (!state.epocaTerminada && state.tacaRegioesPendente) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: AppColors.ink,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.green, width: 1.5),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.public, color: Color(0xFF4ADE80), size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'CONVOCATÓRIA • SELEÇÃO ${state.associacaoNome.toUpperCase()}',
+                        style: const TextStyle(
+                          color: Color(0xFF4ADE80),
+                          fontWeight: FontWeight.w900,
+                          fontSize: 11,
+                        ),
+                      ),
+                      Text(
+                        'Taça das Regiões frente à ${state.tacaRegioesAdversario ?? "Seleção Regional"}!',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () {
+                    FeedbackService.whistle();
+                    onPlayTacaRegioes();
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.green,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('Jogar'),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Gala de Fim de Época (disponível quando a época termina)
+        if (state.epocaTerminada) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => SeasonGalaDialog.show(context, state),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: AppColors.green, width: 1.4),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              icon: const Icon(Icons.emoji_events_outlined,
+                  color: AppColors.green),
+              label: const Text(
+                'VER GALA DE FIM DE ÉPOCA & ONZE IDEAL',
+                style: TextStyle(
+                  color: AppColors.green,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12.5,
+                ),
+              ),
             ),
           ),
         ],

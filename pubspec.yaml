@@ -57,6 +57,10 @@ flutter:
   assets:
     - assets/data/portugal_afs.json
     - assets/data/club_squads.json
+    - assets/icon/app_icon.webp
+    - assets/icon/logo_light.webp
+    - assets/icon/logo_horizontal.webp
+    - assets/icon/logo_banner.webp
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg
 

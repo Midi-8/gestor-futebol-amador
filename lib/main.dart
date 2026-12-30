@@ -20,7 +20,7 @@ class DistritalFcApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Distrital FC',
+      title: 'Raça Distrital',
       theme: AppTheme.light(),
       home: const TitleScreen(),
     );

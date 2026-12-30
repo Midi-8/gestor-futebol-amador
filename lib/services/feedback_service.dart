@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
+import 'sound_synth_stub.dart'
+    if (dart.library.js_interop) 'sound_synth_web.dart';
 
-/// Serviço central de feedback tátil (vibração) e som leve do sistema.
+/// Serviço central de feedback tátil (vibração) e som leve sintetizado (Web Audio / Sistema).
 class FeedbackService {
   static bool enabled = true;
 
@@ -12,13 +14,13 @@ class FeedbackService {
   static void kick() {
     if (!enabled) return;
     HapticFeedback.lightImpact();
-    SystemSound.play(SystemSoundType.click);
+    SoundSynth.playKick();
   }
 
   static void goal() {
     if (!enabled) return;
     HapticFeedback.heavyImpact();
-    SystemSound.play(SystemSoundType.click);
+    SoundSynth.playGoal();
   }
 
   static void miss() {
@@ -30,6 +32,7 @@ class FeedbackService {
   static void postHit() {
     if (!enabled) return;
     HapticFeedback.heavyImpact();
+    SoundSynth.playPostHit();
     Future.delayed(const Duration(milliseconds: 55), () {
       if (enabled) HapticFeedback.mediumImpact();
     });
@@ -38,5 +41,6 @@ class FeedbackService {
   static void whistle() {
     if (!enabled) return;
     HapticFeedback.heavyImpact();
+    SoundSynth.playWhistle();
   }
 }

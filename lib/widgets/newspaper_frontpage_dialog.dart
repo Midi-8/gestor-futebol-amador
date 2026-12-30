@@ -52,6 +52,12 @@ class NewspaperFrontpageDialog extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Image.asset(
+                'assets/icon/logo_horizontal.webp',
+                height: 36,
+                fit: BoxFit.contain,
+              ),
+              const SizedBox(height: 8),
               // Cabeçalho estilo jornal desportivo minimalista
               Container(
                 width: double.infinity,

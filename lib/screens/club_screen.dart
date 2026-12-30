@@ -16,6 +16,9 @@ class ClubScreen extends StatefulWidget {
   final VoidCallback onTakeLoan;
   final VoidCallback onRepayLoan;
   final VoidCallback onTriggerMatchBonus;
+  final ValueChanged<String> onHireStaff;
+  final ValueChanged<String> onRenameStadium;
+  final VoidCallback onUpgradeStands;
   final VoidCallback onExportSave;
   final VoidCallback onExitToTitle;
 
@@ -29,6 +32,9 @@ class ClubScreen extends StatefulWidget {
     required this.onTakeLoan,
     required this.onRepayLoan,
     required this.onTriggerMatchBonus,
+    required this.onHireStaff,
+    required this.onRenameStadium,
+    required this.onUpgradeStands,
     required this.onExportSave,
     required this.onExitToTitle,
   });
@@ -258,6 +264,174 @@ class _ClubScreenState extends State<ClubScreen> {
             );
           }
         }),
+
+        // Parque de Jogos, Bancadas & Equipa Técnica (Modo Treinador)
+        if (state.mode == GameMode.treinador) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.stadium_outlined,
+                        size: 18, color: AppColors.green),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        state.nomeEstadioEfetivo,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final ctrl =
+                            TextEditingController(text: state.nomeEstadioEfetivo);
+                        final nextName = await showDialog<String>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Renomear Parque de Jogos'),
+                            content: TextField(
+                              controller: ctrl,
+                              maxLength: 28,
+                              decoration: const InputDecoration(
+                                hintText: 'Ex: Campo Municipal da Vila',
+                              ),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('Cancelar'),
+                              ),
+                              FilledButton(
+                                onPressed: () =>
+                                    Navigator.pop(ctx, ctrl.text),
+                                child: const Text('Guardar'),
+                              ),
+                            ],
+                          ),
+                        );
+                        ctrl.dispose();
+                        if (nextName != null && nextName.trim().isNotEmpty) {
+                          widget.onRenameStadium(nextName);
+                        }
+                      },
+                      child: const Text('Editar'),
+                    ),
+                  ],
+                ),
+                Text(
+                  'Bancadas: Nível ${state.nivelBancada}/3 (+€${(state.nivelBancada - 1) * 45}/jogo em casa)',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        state.nivelBancada >= 3 ? null : widget.onUpgradeStands,
+                    icon: const Icon(Icons.construction, size: 16),
+                    label: Text(
+                      state.nivelBancada >= 3
+                          ? 'Bancada Coberta (Máximo)'
+                          : 'Expandir Bancadas (€${state.nivelBancada == 1 ? 600 : 1100})',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Divider(height: 1, color: AppColors.border),
+                const SizedBox(height: 10),
+                const Text(
+                  'EQUIPA TÉCNICA RECRUTÁVEL (+€30/jorn.)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.ink,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: const [
+                    ('adjunto', 'Adjunto (€450)'),
+                    ('fisico', 'Prep. Físico (€400)'),
+                    ('gr', 'Tr. GR (€380)'),
+                  ].map((st) {
+                    final active = state.staffContratado == st.$1;
+                    return ChoiceChip(
+                      label: Text(
+                        active ? '${st.$2} (Ativo)' : st.$2,
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      selected: active,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => widget.onHireStaff(st.$1),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ],
+
+        // Hall of Fame & Recordes da Carreira
+        Container(
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.workspace_premium,
+                      size: 17, color: AppColors.green),
+                  SizedBox(width: 6),
+                  Text(
+                    'HALL OF FAME & RECORDES',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.ink,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Maior Goleada: ${state.recordeMaiorGoleadaTexto ?? "Ainda sem vitórias"}',
+                style:
+                    const TextStyle(fontSize: 12, color: AppColors.inkSecondary),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                'Série Invicta Recorde: ${state.recordeSerieInvicta} jogo(s) (atual: ${state.serieInvictaAtual}) • Melhor Nota: ${state.recordeMelhorNota.toStringAsFixed(1)}',
+                style:
+                    const TextStyle(fontSize: 12, color: AppColors.inkSecondary),
+              ),
+            ],
+          ),
+        ),
 
         // Identidade & Personalidade Distrital
         Container(

@@ -90,6 +90,24 @@ class CareerState {
   final bool despedido;
   final bool epocaTerminada;
   final bool reformadoComoJogador;
+  // Expansão Completa (Estádio, Staff, Química, Pré-Época, Taça das Regiões, Recordes & Desafios)
+  final String nomeEstadio;
+  final int nivelBancada; // 1..3
+  final String? staffContratado; // 'adjunto' | 'fisico' | 'gr' | null
+  final String? parceiroAtaqueId; // Modo Jogador: colega com química
+  final int quimicaOnze; // 0..100
+  final bool preEpocaFeita;
+  final bool tacaRegioesPendente;
+  final String? tacaRegioesAdversario;
+  final int recordeMaiorGoleadaDiff;
+  final String? recordeMaiorGoleadaTexto;
+  final int recordeSerieInvicta;
+  final int serieInvictaAtual;
+  final double recordeMelhorNota;
+  final String? desafioAtivoId;
+  final String? desafioTitulo;
+  final String? desafioObjetivo;
+  final bool desafioConcluido;
 
   const CareerState({
     required this.mode,
@@ -176,7 +194,27 @@ class CareerState {
     this.despedido = false,
     this.epocaTerminada = false,
     this.reformadoComoJogador = false,
+    this.nomeEstadio = '',
+    this.nivelBancada = 1,
+    this.staffContratado,
+    this.parceiroAtaqueId,
+    this.quimicaOnze = 55,
+    this.preEpocaFeita = false,
+    this.tacaRegioesPendente = false,
+    this.tacaRegioesAdversario,
+    this.recordeMaiorGoleadaDiff = 0,
+    this.recordeMaiorGoleadaTexto,
+    this.recordeSerieInvicta = 0,
+    this.serieInvictaAtual = 0,
+    this.recordeMelhorNota = 0.0,
+    this.desafioAtivoId,
+    this.desafioTitulo,
+    this.desafioObjetivo,
+    this.desafioConcluido = false,
   });
+
+  String get nomeEstadioEfetivo =>
+      nomeEstadio.trim().isNotEmpty ? nomeEstadio : 'Parque de Jogos ${userTeam.nome}';
 
   bool get podeAssumirBanco =>
       mode == GameMode.jogador && (userPlayer?.idade ?? 0) >= 35;
@@ -370,6 +408,24 @@ class CareerState {
     bool? despedido,
     bool? epocaTerminada,
     bool? reformadoComoJogador,
+    String? nomeEstadio,
+    int? nivelBancada,
+    String? staffContratado,
+    bool clearStaffContratado = false,
+    String? parceiroAtaqueId,
+    int? quimicaOnze,
+    bool? preEpocaFeita,
+    bool? tacaRegioesPendente,
+    String? tacaRegioesAdversario,
+    int? recordeMaiorGoleadaDiff,
+    String? recordeMaiorGoleadaTexto,
+    int? recordeSerieInvicta,
+    int? serieInvictaAtual,
+    double? recordeMelhorNota,
+    String? desafioAtivoId,
+    String? desafioTitulo,
+    String? desafioObjetivo,
+    bool? desafioConcluido,
   }) {
     return CareerState(
       mode: mode ?? this.mode,
@@ -481,6 +537,28 @@ class CareerState {
       despedido: despedido ?? this.despedido,
       epocaTerminada: epocaTerminada ?? this.epocaTerminada,
       reformadoComoJogador: reformadoComoJogador ?? this.reformadoComoJogador,
+      nomeEstadio: nomeEstadio ?? this.nomeEstadio,
+      nivelBancada: (nivelBancada ?? this.nivelBancada).clamp(1, 3),
+      staffContratado: clearStaffContratado
+          ? null
+          : (staffContratado ?? this.staffContratado),
+      parceiroAtaqueId: parceiroAtaqueId ?? this.parceiroAtaqueId,
+      quimicaOnze: (quimicaOnze ?? this.quimicaOnze).clamp(0, 100),
+      preEpocaFeita: preEpocaFeita ?? this.preEpocaFeita,
+      tacaRegioesPendente: tacaRegioesPendente ?? this.tacaRegioesPendente,
+      tacaRegioesAdversario:
+          tacaRegioesAdversario ?? this.tacaRegioesAdversario,
+      recordeMaiorGoleadaDiff:
+          recordeMaiorGoleadaDiff ?? this.recordeMaiorGoleadaDiff,
+      recordeMaiorGoleadaTexto:
+          recordeMaiorGoleadaTexto ?? this.recordeMaiorGoleadaTexto,
+      recordeSerieInvicta: recordeSerieInvicta ?? this.recordeSerieInvicta,
+      serieInvictaAtual: serieInvictaAtual ?? this.serieInvictaAtual,
+      recordeMelhorNota: recordeMelhorNota ?? this.recordeMelhorNota,
+      desafioAtivoId: desafioAtivoId ?? this.desafioAtivoId,
+      desafioTitulo: desafioTitulo ?? this.desafioTitulo,
+      desafioObjetivo: desafioObjetivo ?? this.desafioObjetivo,
+      desafioConcluido: desafioConcluido ?? this.desafioConcluido,
     );
   }
 
@@ -571,6 +649,23 @@ class CareerState {
         'despedido': despedido,
         'epocaTerminada': epocaTerminada,
         'reformadoComoJogador': reformadoComoJogador,
+        'nomeEstadio': nomeEstadio,
+        'nivelBancada': nivelBancada,
+        'staffContratado': staffContratado,
+        'parceiroAtaqueId': parceiroAtaqueId,
+        'quimicaOnze': quimicaOnze,
+        'preEpocaFeita': preEpocaFeita,
+        'tacaRegioesPendente': tacaRegioesPendente,
+        'tacaRegioesAdversario': tacaRegioesAdversario,
+        'recordeMaiorGoleadaDiff': recordeMaiorGoleadaDiff,
+        'recordeMaiorGoleadaTexto': recordeMaiorGoleadaTexto,
+        'recordeSerieInvicta': recordeSerieInvicta,
+        'serieInvictaAtual': serieInvictaAtual,
+        'recordeMelhorNota': recordeMelhorNota,
+        'desafioAtivoId': desafioAtivoId,
+        'desafioTitulo': desafioTitulo,
+        'desafioObjetivo': desafioObjetivo,
+        'desafioConcluido': desafioConcluido,
       };
 
   factory CareerState.fromJson(Map<String, dynamic> json) => CareerState(
@@ -705,5 +800,23 @@ class CareerState {
         despedido: json['despedido'] as bool? ?? false,
         epocaTerminada: json['epocaTerminada'] as bool? ?? false,
         reformadoComoJogador: json['reformadoComoJogador'] as bool? ?? false,
+        nomeEstadio: json['nomeEstadio'] as String? ?? '',
+        nivelBancada: json['nivelBancada'] as int? ?? 1,
+        staffContratado: json['staffContratado'] as String?,
+        parceiroAtaqueId: json['parceiroAtaqueId'] as String?,
+        quimicaOnze: json['quimicaOnze'] as int? ?? 55,
+        preEpocaFeita: json['preEpocaFeita'] as bool? ?? false,
+        tacaRegioesPendente: json['tacaRegioesPendente'] as bool? ?? false,
+        tacaRegioesAdversario: json['tacaRegioesAdversario'] as String?,
+        recordeMaiorGoleadaDiff: json['recordeMaiorGoleadaDiff'] as int? ?? 0,
+        recordeMaiorGoleadaTexto: json['recordeMaiorGoleadaTexto'] as String?,
+        recordeSerieInvicta: json['recordeSerieInvicta'] as int? ?? 0,
+        serieInvictaAtual: json['serieInvictaAtual'] as int? ?? 0,
+        recordeMelhorNota:
+            (json['recordeMelhorNota'] as num?)?.toDouble() ?? 0.0,
+        desafioAtivoId: json['desafioAtivoId'] as String?,
+        desafioTitulo: json['desafioTitulo'] as String?,
+        desafioObjetivo: json['desafioObjetivo'] as String?,
+        desafioConcluido: json['desafioConcluido'] as bool? ?? false,
       );
 }

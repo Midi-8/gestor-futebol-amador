@@ -164,6 +164,48 @@ class _GameShellScreenState extends State<GameShellScreen> {
     }
   }
 
+  Future<void> _handlePlayTacaRegioes() async {
+    if (!_state.tacaRegioesPendente) return;
+    final oppName = _state.tacaRegioesAdversario ?? 'Seleção Regional';
+    final oppTeam = Team(
+      id: 'regioes_opp',
+      nome: oppName,
+      sigla: 'SEL',
+      cidade: 'Regional',
+      corPrimaria: 0xFF1E3A8A,
+      corSecundaria: 0xFFFFFFFF,
+      pitchType: PitchType.relvaNatural,
+      forcaBase: (_state.userTeam.forcaBase + 4).clamp(60, 82),
+      plantel: const [],
+    );
+    final fx = Fixture(
+      jornada: _state.jornadaAtual,
+      homeTeamId: _state.userTeamId,
+      awayTeamId: oppTeam.id,
+    );
+    final next = await Navigator.of(context).push<CareerState>(
+      MaterialPageRoute(
+        builder: (_) => MatchScreen(
+          state: _state,
+          fixture: fx,
+          isCupMatch: true,
+          cupStageName: 'Taça das Regiões • Seleção ${_state.associacaoNome}',
+          overrideOpponentTeam: oppTeam,
+        ),
+      ),
+    );
+    if (next != null && mounted) {
+      final won = next.carreiraVitorias > _state.carreiraVitorias;
+      final regState = _engine.finalizeTacaRegioesMatch(
+        state: _state,
+        won: won,
+        userGoals: won ? 2 : 1,
+        oppGoals: won ? 1 : 2,
+      );
+      _updateState(regState);
+    }
+  }
+
   Future<void> _handlePlayTacaPortugal() async {
     if (!_state.tacaPortugalPendente) return;
     final oppName = _state.tacaPortugalAdversario ?? 'Clube da 1.ª Liga';
@@ -312,6 +354,11 @@ class _GameShellScreenState extends State<GameShellScreen> {
             final (next, msg) = _engine.retirePlayerToManager(_state);
             _updateState(next, snackMessage: msg);
           },
+          onPlayPreSeason: () {
+            final (next, msg) = _engine.playPreSeasonTournament(_state);
+            _updateState(next, snackMessage: msg);
+          },
+          onPlayTacaRegioes: _handlePlayTacaRegioes,
         );
       case 1:
         return SquadScreen(
@@ -348,6 +395,10 @@ class _GameShellScreenState extends State<GameShellScreen> {
           },
           onBuyItem: _handleBuyItem,
           onRenewContract: _handleRenewContract,
+          onSetAttackPartner: (playerId) {
+            final (next, msg) = _engine.setAttackPartner(_state, playerId);
+            _updateState(next, snackMessage: msg);
+          },
         );
       case 2:
         return MarketScreen(
@@ -356,6 +407,14 @@ class _GameShellScreenState extends State<GameShellScreen> {
           onSignPlayer: _handleSignPlayer,
           onRenewContract: _handleRenewContract,
           onAcceptOffer: _handleAcceptOffer,
+          onNegotiateOffer: (offer) {
+            final (next, msg) = _engine.negotiateTransferOffer(_state, offer);
+            _updateState(next, snackMessage: msg);
+          },
+          onLoanNationalPlayer: () {
+            final (next, msg) = _engine.loanNationalPlayer(_state);
+            _updateState(next, snackMessage: msg);
+          },
           onAcceptManagerOffer: _handleAcceptManagerOffer,
         );
       case 3:
@@ -385,6 +444,18 @@ class _GameShellScreenState extends State<GameShellScreen> {
             final (next, msg) = _engine.triggerMatchBonus(_state);
             _updateState(next, snackMessage: msg);
           },
+          onHireStaff: (staffKey) {
+            final (next, msg) = _engine.hireStaff(_state, staffKey);
+            _updateState(next, snackMessage: msg);
+          },
+          onRenameStadium: (name) {
+            final (next, msg) = _engine.renameStadium(_state, name);
+            _updateState(next, snackMessage: msg);
+          },
+          onUpgradeStands: () {
+            final (next, msg) = _engine.upgradeStands(_state);
+            _updateState(next, snackMessage: msg);
+          },
           onExportSave: _handleExportSave,
           onExitToTitle: () => Navigator.of(context).pop(),
         );
@@ -403,7 +474,15 @@ class _GameShellScreenState extends State<GameShellScreen> {
         ),
         title: Row(
           children: [
-            const Icon(Icons.sports_soccer, color: AppColors.green, size: 20),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.asset(
+                'assets/icon/logo_light.webp',
+                width: 26,
+                height: 26,
+                fit: BoxFit.cover,
+              ),
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(

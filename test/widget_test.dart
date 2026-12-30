@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gestor_futebol/data/achievements_data.dart';
+import 'package:gestor_futebol/data/challenges_data.dart';
 import 'package:gestor_futebol/data/club_squads_data.dart';
 import 'package:gestor_futebol/data/distrital_data.dart';
 import 'package:gestor_futebol/data/portugal_afs_data.dart';
@@ -27,12 +28,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('Distrital FC opens title screen cleanly and launches 60s onboarding',
+  testWidgets('Raça Distrital opens title screen cleanly and launches 60s onboarding',
       (WidgetTester tester) async {
     await tester.pumpWidget(const DistritalFcApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('DISTRITAL FC'), findsOneWidget);
+    expect(find.text('RAÇA DISTRITAL'), findsOneWidget);
     expect(find.text('NOVA CARREIRA'), findsOneWidget);
 
     await tester.tap(find.text('NOVA CARREIRA'));
@@ -643,5 +644,46 @@ void main() {
     expect(retireReloaded, isNotNull);
     expect(retireReloaded!.reformadoComoJogador, isTrue);
     expect(retireReloaded.mode, GameMode.treinador);
+
+    // Mega expansion checks: Pre-Season, Staff, Stadium/Stands, Loan, Renew, Gala, Regioes, Challenges
+    final (afterPre, _) = engine.playPreSeasonTournament(nowManager);
+    expect(afterPre.preEpocaFeita, isTrue);
+    expect(afterPre.quimicaOnze, greaterThan(nowManager.quimicaOnze));
+
+    final (afterStaff, _) = engine.hireStaff(afterPre, 'adjunto');
+    expect(afterStaff.staffContratado, 'adjunto');
+
+    final (afterRename, _) = engine.renameStadium(afterStaff, 'Estádio da Raça');
+    expect(afterRename.nomeEstadioEfetivo, 'Estádio da Raça');
+
+    final (afterStands, _) = engine.upgradeStands(afterRename);
+    expect(afterStands.nivelBancada, 2);
+
+    final (afterLoan, _) = engine.loanNationalPlayer(afterStands);
+    expect(afterLoan.userTeam.plantel.length, afterStands.userTeam.plantel.length + 1);
+
+    final firstPid = afterLoan.userTeam.plantel.first.id;
+    final (afterRenew, _) = engine.renewPlayerContract(afterLoan, firstPid);
+    expect(
+      afterRenew.userTeam.plantel.firstWhere((p) => p.id == firstPid).contratoEpocas,
+      greaterThan(afterLoan.userTeam.plantel.first.contratoEpocas),
+    );
+
+    final gala = GameEngine.buildSeasonGalaAwards(afterRenew);
+    expect(gala.onzeIdeal.isNotEmpty, isTrue);
+    expect(gala.jogadorDoAno.isNotEmpty, isTrue);
+
+    final afterRegioes = engine.finalizeTacaRegioesMatch(
+      state: afterRenew.copyWith(tacaRegioesPendente: true),
+      won: true,
+      userGoals: 3,
+      oppGoals: 1,
+    );
+    expect(afterRegioes.tacaRegioesPendente, isFalse);
+    expect(afterRegioes.reputacao, greaterThan(afterRenew.reputacao));
+
+    final challenge = engine.createChallengeCareer(ChallengesData.scenarios.first);
+    expect(challenge.desafioAtivoId, 'missao_salvacao');
+    expect(challenge.jornadaAtual, greaterThan(1));
   });
 }
